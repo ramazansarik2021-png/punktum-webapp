@@ -14,6 +14,7 @@
     <div class="punktum-brand"><span class="dot"></span><span>Punktum</span></div>
     <a class="punktum-nav-link" data-view="uebersicht" href="#uebersicht">Übersicht</a>
     <a class="punktum-nav-link" data-view="laeden" href="#laeden">Läden</a>
+    <a class="punktum-nav-link" data-view="aktivitaet" href="#aktivitaet">Aktivität</a>
     <a class="punktum-nav-link" data-view="einstellungen" href="#einstellungen">Einstellungen</a>
     <div class="punktum-side-footer">
       <div id="admin-name-label" style="font-weight:600;color:var(--fg)"></div>
@@ -71,16 +72,105 @@ function setActiveNav(view) {
 
 function route() {
   const view = (window.location.hash || '#uebersicht').slice(1);
-  if (view === 'einstellungen') {
-    setActiveNav('einstellungen');
+  if (view === 'einstellungen' || view === 'aktivitaet') {
+    setActiveNav(view);
   } else {
     setActiveNav(view === 'laeden' || SELECTED_SHOP_ID ? 'laeden' : 'uebersicht');
   }
   const el = document.getElementById('main-content');
   el.innerHTML = '<p class="punktum-sub">Lädt …</p>';
   if (view === 'laeden') return renderLaeden(el);
+  if (view === 'aktivitaet') return renderAktivitaet(el);
   if (view === 'einstellungen') return renderEinstellungen(el);
   return renderUebersicht(el);
+}
+
+/* ---------------- Aktivität ---------------- */
+let AKTIVITAET_SHOP = '';
+let AKTIVITAET_TYPE = '';
+let AKTIVITAET_OFFSET = 0;
+const AKTIVITAET_PAGE_SIZE = 50;
+
+const AKTIVITAET_TYPE_LABELS = { stamp: 'Stempel', adjust: 'Korrektur', bonus: 'Bonus' };
+
+async function renderAktivitaet(el) {
+  const { data: shops } = await punktumClient.rpc('punktum_admin_list_shops', { p_search: '', p_status: '' });
+  const shopIdFilter = AKTIVITAET_SHOP ? Number(AKTIVITAET_SHOP) : null;
+
+  const [{ data: rows, error }, { data: totalCount }] = await Promise.all([
+    punktumClient.rpc('punktum_admin_list_log', {
+      p_shop_id: shopIdFilter, p_type: AKTIVITAET_TYPE || null,
+      p_limit: AKTIVITAET_PAGE_SIZE, p_offset: AKTIVITAET_OFFSET,
+    }),
+    punktumClient.rpc('punktum_admin_count_log', { p_shop_id: shopIdFilter, p_type: AKTIVITAET_TYPE || null }),
+  ]);
+  if (error) { el.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+
+  const total = totalCount || 0;
+  const list = rows || [];
+  const from = total ? AKTIVITAET_OFFSET + 1 : 0;
+  const to = AKTIVITAET_OFFSET + list.length;
+
+  el.innerHTML = `
+    <h1>Aktivität</h1>
+    <p class="punktum-sub">Stempel, Korrekturen und Boni über alle Läden hinweg.</p>
+
+    <div class="punktum-card" style="margin-bottom:16px">
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:1;min-width:180px">
+          <label for="akt-shop" style="margin-top:0">Laden</label>
+          <select id="akt-shop">
+            <option value="">Alle Läden</option>
+            ${(shops || []).map((s) => `<option value="${s.id}" ${AKTIVITAET_SHOP == s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div style="flex:1;min-width:160px">
+          <label for="akt-type" style="margin-top:0">Typ</label>
+          <select id="akt-type">
+            <option value="">Alle Typen</option>
+            ${Object.keys(AKTIVITAET_TYPE_LABELS).map((t) => `<option value="${t}" ${AKTIVITAET_TYPE === t ? 'selected' : ''}>${AKTIVITAET_TYPE_LABELS[t]}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="punktum-table-wrap">
+      <table class="punktum-table">
+        <thead><tr><th>Zeitpunkt</th><th>Laden</th><th>Kunde</th><th>Typ</th><th>Notiz</th><th>Ausgelöst von</th></tr></thead>
+        <tbody>${list.map((r) => `
+          <tr>
+            <td>${fmtDateTime(r.created_at)}</td>
+            <td>${escapeHtml(r.shop_name)}</td>
+            <td>${escapeHtml(r.customer_name)}</td>
+            <td><span class="punktum-pill">${AKTIVITAET_TYPE_LABELS[r.type] || escapeHtml(r.type)}</span></td>
+            <td>${escapeHtml(r.note || '–')}</td>
+            <td>${escapeHtml(r.actor_name || '–')}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="6" style="color:var(--muted)">Keine Einträge in dieser Ansicht.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+      <span class="punktum-hint" style="margin:0">${total ? `${from}–${to} von ${total}` : 'Keine Einträge'}</span>
+      <div class="punktum-row-actions">
+        <button class="punktum-btn small secondary" id="akt-prev" type="button" ${AKTIVITAET_OFFSET === 0 ? 'disabled' : ''}>← Zurück</button>
+        <button class="punktum-btn small secondary" id="akt-next" type="button" ${to >= total ? 'disabled' : ''}>Weiter →</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('akt-shop').addEventListener('change', (e) => {
+    AKTIVITAET_SHOP = e.target.value; AKTIVITAET_OFFSET = 0; renderAktivitaet(el);
+  });
+  document.getElementById('akt-type').addEventListener('change', (e) => {
+    AKTIVITAET_TYPE = e.target.value; AKTIVITAET_OFFSET = 0; renderAktivitaet(el);
+  });
+  document.getElementById('akt-prev').addEventListener('click', () => {
+    AKTIVITAET_OFFSET = Math.max(0, AKTIVITAET_OFFSET - AKTIVITAET_PAGE_SIZE); renderAktivitaet(el);
+  });
+  document.getElementById('akt-next').addEventListener('click', () => {
+    AKTIVITAET_OFFSET += AKTIVITAET_PAGE_SIZE; renderAktivitaet(el);
+  });
 }
 
 /* ---------------- Einstellungen ---------------- */
@@ -461,6 +551,9 @@ async function renderLadenDetail(el, shopId) {
           <div id="shop-form-msg"></div>
           <button class="punktum-btn small secondary" id="reset-pw-btn" type="button" style="margin-top:14px">Neues Passwort erzeugen</button>
           <div id="reset-pw-msg"></div>
+          <button class="punktum-btn small secondary" id="impersonate-btn" type="button" style="margin-top:10px">Als Ladenbesitzer einloggen</button>
+          <p class="punktum-hint" style="text-align:left;margin-top:8px">Meldet dich in diesem Browser-Tab direkt als Ladenbesitzer:in an (ohne E-Mail, ohne das Passwort zu kennen). Dein eigener Super-Admin-Zugang in diesem Tab wird dabei ersetzt – melde dich danach wieder mit deinen eigenen Zugangsdaten an, um zurück in den Super-Admin-Bereich zu kommen.</p>
+          <div id="impersonate-msg"></div>
         ` : `
           <p style="margin:0">Status: <strong>${shop.status === 'active' ? 'Aktiv' : shop.status === 'pending' ? 'Wartet auf Freischaltung' : 'Inaktiv'}</strong></p>
           <p style="margin:6px 0 0">Kundenlimit: <strong>${shop.customer_limit ? shop.customer_limit : 'Unbegrenzt'}</strong></p>
@@ -519,6 +612,22 @@ async function renderLadenDetail(el, shopId) {
       msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
     }
     resetPwBtn.disabled = false;
+  });
+
+  const impersonateBtn = document.getElementById('impersonate-btn');
+  if (impersonateBtn) impersonateBtn.addEventListener('click', async () => {
+    if (!confirm(`Jetzt in diesem Tab als Besitzer:in von „${shop.name}“ anmelden? Dein eigener Super-Admin-Zugang in diesem Tab wird dabei ersetzt.`)) return;
+    const msg = document.getElementById('impersonate-msg');
+    impersonateBtn.disabled = true;
+    try {
+      const result = await callManageUsers('impersonate_shop', { shop_id: shop.id });
+      const { error: verifyErr } = await punktumClient.auth.verifyOtp({ token_hash: result.token_hash, type: 'magiclink' });
+      if (verifyErr) throw verifyErr;
+      window.location.href = 'dashboard.html';
+    } catch (err) {
+      msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
+      impersonateBtn.disabled = false;
+    }
   });
 
   const deleteBtn = document.getElementById('delete-shop-btn');

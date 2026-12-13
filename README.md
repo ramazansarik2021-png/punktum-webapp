@@ -14,8 +14,10 @@ statische HTML/CSS/JS-Dateien, die direkt mit Supabase sprechen.
   Mitarbeiter, QR & Aufsteller, Karte gestalten, Visitenkarte gestalten
 - `admin.html` – Super-Admin-/Support-Bereich: Plattform-Übersicht
   (Kunden-Verlauf, Diagramm), Läden-Verwaltung (anlegen, freischalten,
-  Status/Limit ändern, Passwort zurücksetzen, löschen) und eigene
-  Einstellungen (E-Mail & Passwort des Admin-Kontos selbst ändern)
+  Status/Limit ändern, Passwort zurücksetzen, löschen, "Als Ladenbesitzer
+  einloggen"), zentrales Aktivitäts-Log über alle Läden (mit Filter nach
+  Laden/Typ) und eigene Einstellungen (E-Mail & Passwort des Admin-Kontos
+  selbst ändern)
 - `signup.html?shop=ID` – öffentliches Anmeldeformular für Kund:innen
 - `karte.html?token=…` – öffentliche digitale Stempelkarte (Link, den jede
   Kundin/jeder Kunde nach der Anmeldung bekommt), zeigt auch eine aktive
