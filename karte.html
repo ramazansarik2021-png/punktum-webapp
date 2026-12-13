@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Meine Stempelkarte</title>
+<meta name="description" content="Öffentliche digitale Stempelkarte: zeigt den Fortschritt einer Kundin oder eines Kunden bis zur Prämie." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<div class="punktum-shell" id="root">
+  <div class="punktum-card" id="card" style="text-align:center"><p class="punktum-sub">Lädt …</p></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+<script>
+async function init() {
+  const token = qs('token');
+  const card = document.getElementById('card');
+  if (!token) { card.innerHTML = '<p>Diese Stempelkarte ist aktuell nicht verfügbar.</p>'; return; }
+
+  const { data: c, error } = await punktumClient.rpc('punktum_get_card', { p_token: token }).maybeSingle();
+  if (error || !c) { card.innerHTML = '<p>Diese Stempelkarte ist aktuell nicht verfügbar.</p>'; return; }
+
+  document.documentElement.style.setProperty('--accent', c.color || '#B5730E');
+  document.title = `${c.shop_name} – Meine Stempelkarte`;
+
+  if (!c.confirmed) {
+    card.innerHTML = `<h1>Fast geschafft!</h1><p>Bitte bestätige noch deine E-Mail-Adresse, um deine Stempelkarte zu aktivieren.</p>`;
+    return;
+  }
+
+  const required = c.stamps_required;
+  const stamps = Math.min(c.stamps, required);
+  const complete = c.stamps >= required;
+  const qrSrc = qrUrl(window.location.href, 220);
+
+  const { data: message } = await punktumClient.rpc('punktum_get_active_message', { p_shop_id: c.shop_id }).maybeSingle();
+
+  card.innerHTML = `
+    <h1>${escapeHtml(c.shop_name)}</h1>
+    <p class="punktum-sub" style="margin-top:-6px">Hallo ${escapeHtml(c.name)}!</p>
+    ${message ? `<div class="punktum-good" style="text-align:left"><strong>${escapeHtml(message.title)}</strong><br>${escapeHtml(message.body)}</div>` : ''}
+    ${complete
+      ? `<div class="punktum-good">🎉 Geschafft! ${escapeHtml(c.reward_text || 'Deine Prämie ist bereit.')}</div>`
+      : `<p>Noch ${required - stamps} Stempel bis: ${escapeHtml(c.reward_text || 'deine Prämie')}</p>`}
+    <div class="punktum-stampgrid">${renderStampGrid(required, stamps, c.stamp_shape)}</div>
+    <p class="punktum-hint">Bereits eingelöste Prämien: ${c.rewards_redeemed}</p>
+    <div class="punktum-vcard-qr"><img src="${qrSrc}" width="160" height="160" alt="QR-Code dieser Stempelkarte" /></div>
+    <p class="punktum-hint">Zeig diesen QR-Code oder diese Seite an der Kasse, um einen Stempel zu bekommen.</p>
+  `;
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Punktum – Super-Admin</title>
+<meta name="description" content="Plattform-Übersicht und Laden-Verwaltung für Punktum Super-Admins und Support." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<div class="punktum-app" id="app" hidden>
+  <div class="punktum-side">
+    <div class="punktum-brand"><span class="dot"></span><span>Punktum</span></div>
+    <a class="punktum-nav-link" data-view="uebersicht" href="#uebersicht">Übersicht</a>
+    <a class="punktum-nav-link" data-view="laeden" href="#laeden">Läden</a>
+    <div class="punktum-side-footer">
+      <div id="admin-name-label" style="font-weight:600;color:var(--fg)"></div>
+      <a href="#" id="logout-link">Abmelden</a>
+    </div>
+  </div>
+  <div class="punktum-main">
+    <div id="main-content"><p class="punktum-sub">Lädt …</p></div>
+  </div>
+</div>
+<div class="punktum-shell" id="loading-shell"><div class="punktum-card"><p class="punktum-sub">Lädt …</p></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+<script>
+let CURRENT_PROFILE = null;
+let IS_SUPER = false;
+let SELECTED_SHOP_ID = null;
+let LAEDEN_SEARCH = '';
+let LAEDEN_STATUS = '';
+let UEBERSICHT_RANGE = 30;
+let UEBERSICHT_STATUS = '';
+
+async function boot() {
+  const auth = await requireShopSession('index.html');
+  if (!auth) return;
+  CURRENT_PROFILE = auth.profile;
+
+  if (!['super_admin', 'support'].includes(auth.profile.role)) {
+    window.location.href = 'dashboard.html';
+    return;
+  }
+  IS_SUPER = auth.profile.role === 'super_admin';
+
+  document.getElementById('loading-shell').hidden = true;
+  document.getElementById('app').hidden = false;
+  document.getElementById('admin-name-label').textContent = IS_SUPER ? 'Super-Admin' : 'Support (nur Ansicht)';
+
+  document.getElementById('logout-link').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await punktumClient.auth.signOut();
+    window.location.href = 'index.html';
+  });
+
+  window.addEventListener('hashchange', () => { SELECTED_SHOP_ID = null; route(); });
+  route();
+}
+
+function setActiveNav(view) {
+  document.querySelectorAll('.punktum-nav-link').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
+}
+
+function route() {
+  const view = (window.location.hash || '#uebersicht').slice(1);
+  setActiveNav(view === 'laeden' || SELECTED_SHOP_ID ? 'laeden' : 'uebersicht');
+  const el = document.getElementById('main-content');
+  el.innerHTML = '<p class="punktum-sub">Lädt …</p>';
+  if (view === 'laeden') return renderLaeden(el);
+  return renderUebersicht(el);
+}
+
+function statusBadge(status) {
+  if (status === 'active') return '<span class="punktum-badge punktum-badge-good">Aktiv</span>';
+  if (status === 'pending') return '<span class="punktum-badge punktum-badge-warn">Wartet auf Freischaltung</span>';
+  return '<span class="punktum-badge punktum-badge-bad">Inaktiv</span>';
+}
+
+/* ---------------- Übersicht ---------------- */
+async function renderUebersicht(el) {
+  const now = new Date();
+  const periodStart = new Date(now.getTime() - UEBERSICHT_RANGE * 86400000);
+  const thresholdDays = 60;
+  const cutoff = new Date(now.getTime() - thresholdDays * 86400000);
+
+  const [{ count: activeShops }, { count: totalCustomers }, { count: newCustomers }, { count: lostCustomers }] = await Promise.all([
+    punktumClient.from('shops').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }).gte('created_at', periodStart.toISOString()),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true })
+      .gte('last_visit', periodStart.toISOString()).lt('last_visit', now.toISOString()).lt('last_visit', cutoff.toISOString()),
+  ]);
+  const netCustomers = (newCustomers || 0) - (lostCustomers || 0);
+
+  // 6-Monats-Verlauf fürs Diagramm.
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const mStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const mEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+    months.push({ label: mStart.toLocaleDateString('de-DE', { month: 'short' }), start: mStart, end: mEnd });
+  }
+  await Promise.all(months.map(async (m) => {
+    const [{ count: mNew }, { count: mLost }] = await Promise.all([
+      punktumClient.from('customers').select('id', { count: 'exact', head: true }).gte('created_at', m.start.toISOString()).lt('created_at', m.end.toISOString()),
+      punktumClient.from('customers').select('id', { count: 'exact', head: true })
+        .gte('last_visit', m.start.toISOString()).lt('last_visit', m.end.toISOString()).lt('last_visit', cutoff.toISOString()),
+    ]);
+    m.new = mNew || 0;
+    m.lost = mLost || 0;
+  }));
+  const chartMax = Math.max(1, ...months.map((m) => Math.max(m.new, m.lost)));
+
+  const { data: shops, error } = await punktumClient.rpc('punktum_admin_list_shops', { p_search: '', p_status: UEBERSICHT_STATUS });
+  if (error) { el.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+
+  const counts = { all: shops ? shops.length : 0 };
+  const { data: allShops } = await punktumClient.rpc('punktum_admin_list_shops', { p_search: '', p_status: '' });
+  const countAll = allShops ? allShops.length : 0;
+  const countActive = (allShops || []).filter((s) => s.status === 'active').length;
+  const countPending = (allShops || []).filter((s) => s.status === 'pending').length;
+  const countInactive = (allShops || []).filter((s) => s.status === 'inactive').length;
+
+  // Pro Laden dazugewonnen/verloren im gewählten Zeitraum.
+  const rows = await Promise.all((shops || []).map(async (s) => {
+    const [{ count: sNew }, { count: sLost }] = await Promise.all([
+      punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', s.id).gte('created_at', periodStart.toISOString()),
+      punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', s.id)
+        .gte('last_visit', periodStart.toISOString()).lt('last_visit', now.toISOString()).lt('last_visit', cutoff.toISOString()),
+    ]);
+    return { ...s, s_new: sNew || 0, s_lost: sLost || 0 };
+  }));
+
+  el.innerHTML = `
+    <h1>Plattform-Übersicht</h1>
+    <p class="punktum-sub">Kunden-Entwicklung über alle Läden hinweg.</p>
+
+    <div class="punktum-range-pills">
+      <button class="punktum-range-pill ${UEBERSICHT_RANGE === 30 ? 'active' : ''}" data-range="30" type="button">Letzte 30 Tage</button>
+      <button class="punktum-range-pill ${UEBERSICHT_RANGE === 90 ? 'active' : ''}" data-range="90" type="button">Letzte 90 Tage</button>
+      <button class="punktum-range-pill ${UEBERSICHT_RANGE === 180 ? 'active' : ''}" data-range="180" type="button">Letzte 6 Monate</button>
+    </div>
+
+    <div class="punktum-stats">
+      <div class="punktum-stat"><div class="label">Aktive Läden</div><div class="value">${activeShops || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Kunden insgesamt</div><div class="value">${totalCustomers || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Dazugewonnen</div><div class="value punktum-good-text">+${newCustomers || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Verloren (inaktiv seit ${thresholdDays} Tagen)</div><div class="value punktum-bad-text">−${lostCustomers || 0}</div></div>
+    </div>
+
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:2px">Kunden-Verlauf <span class="punktum-hint" style="margin:0">· letzte 6 Monate</span></h3>
+      <p class="punktum-sub" style="margin-top:4px">Netto im gewählten Zeitraum: <strong class="${netCustomers > 0 ? 'punktum-good-text' : netCustomers < 0 ? 'punktum-bad-text' : ''}">${netCustomers > 0 ? '+' : ''}${netCustomers}</strong></p>
+      <div class="punktum-oc-chart">
+        ${months.map((m) => `
+          <div class="punktum-oc-col">
+            <div class="punktum-oc-bars">
+              <span class="punktum-oc-bar punktum-oc-bar-new" style="height:${Math.max(2, Math.round(m.new / chartMax * 100))}%" title="Neu: ${m.new}"></span>
+              <span class="punktum-oc-bar punktum-oc-bar-lost" style="height:${Math.max(2, Math.round(m.lost / chartMax * 100))}%" title="Verloren: ${m.lost}"></span>
+            </div>
+            <span class="punktum-oc-label">${escapeHtml(m.label)}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="punktum-oc-legend">
+        <span><span class="punktum-oc-dot punktum-oc-dot-new"></span>Neue Kunden</span>
+        <span><span class="punktum-oc-dot punktum-oc-dot-lost"></span>Verlorene Kunden (inaktiv seit ${thresholdDays} Tagen)</span>
+      </div>
+    </div>
+
+    <div class="punktum-card">
+      <h3 style="margin-bottom:10px">Läden im Detail</h3>
+      <div class="punktum-tabs" style="display:flex;flex-wrap:wrap;background:none;padding:0;gap:8px;margin-bottom:16px">
+        ${['', 'active', 'pending', 'inactive'].map((s) => `
+          <button class="punktum-range-pill ${UEBERSICHT_STATUS === s ? 'active' : ''}" data-ostatus="${s}" type="button">
+            ${s === '' ? `Alle (${countAll})` : s === 'active' ? `Aktiv (${countActive})` : s === 'pending' ? `Wartet (${countPending})` : `Inaktiv (${countInactive})`}
+          </button>
+        `).join('')}
+      </div>
+      <div class="punktum-table-wrap">
+        <table class="punktum-table">
+          <thead><tr><th>Laden</th><th>Kunden gesamt</th><th>Dazugewonnen</th><th>Verloren</th><th>Status</th><th></th></tr></thead>
+          <tbody>${rows.map((s) => `
+            <tr>
+              <td><strong>${escapeHtml(s.name)}</strong></td>
+              <td>${s.customer_count}</td>
+              <td class="punktum-good-text">+${s.s_new}</td>
+              <td class="${s.s_lost > 0 ? 'punktum-bad-text' : ''}">−${s.s_lost}</td>
+              <td>${statusBadge(s.status)}</td>
+              <td><button class="punktum-btn small secondary" data-manage="${s.id}" type="button">${IS_SUPER ? 'Verwalten' : 'Ansehen'}</button></td>
+            </tr>
+          `).join('') || '<tr><td colspan="6" style="color:var(--muted)">Keine Läden in dieser Ansicht.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  el.querySelectorAll('[data-range]').forEach((btn) => btn.addEventListener('click', () => {
+    UEBERSICHT_RANGE = Number(btn.dataset.range);
+    renderUebersicht(el);
+  }));
+  el.querySelectorAll('[data-ostatus]').forEach((btn) => btn.addEventListener('click', () => {
+    UEBERSICHT_STATUS = btn.dataset.ostatus;
+    renderUebersicht(el);
+  }));
+  el.querySelectorAll('[data-manage]').forEach((btn) => btn.addEventListener('click', () => {
+    SELECTED_SHOP_ID = Number(btn.dataset.manage);
+    window.location.hash = 'laeden';
+  }));
+}
+
+/* ---------------- Läden ---------------- */
+async function renderLaeden(el) {
+  if (SELECTED_SHOP_ID) return renderLadenDetail(el, SELECTED_SHOP_ID);
+  return renderLadenListe(el);
+}
+
+async function renderLadenListe(el) {
+  const { data: shops, error } = await punktumClient.rpc('punktum_admin_list_shops', { p_search: LAEDEN_SEARCH, p_status: LAEDEN_STATUS });
+  if (error) { el.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+
+  const { data: allShops } = await punktumClient.rpc('punktum_admin_list_shops', { p_search: '', p_status: '' });
+  const countAll = allShops ? allShops.length : 0;
+  const countActive = (allShops || []).filter((s) => s.status === 'active').length;
+  const countPending = (allShops || []).filter((s) => s.status === 'pending').length;
+  const countInactive = (allShops || []).filter((s) => s.status === 'inactive').length;
+
+  el.innerHTML = `
+    <h1>Läden</h1>
+    <p class="punktum-sub">${countAll} ${countAll === 1 ? 'Laden nutzt' : 'Läden nutzen'} Punktum. ${!IS_SUPER ? '<span class="punktum-pill">Nur Ansicht (Support)</span>' : ''}</p>
+
+    ${countPending > 0 ? `<div class="punktum-card" style="border-color:rgba(201,162,39,.4);margin-bottom:20px"><strong>${countPending}</strong> ${countPending === 1 ? 'Laden wartet' : 'Läden warten'} auf Freischaltung. <button class="punktum-btn small secondary" id="show-pending" type="button" style="margin-left:8px">Jetzt ansehen</button></div>` : ''}
+
+    <div style="display:grid;grid-template-columns:${IS_SUPER ? '2fr 1fr' : '1fr'};gap:20px;align-items:start">
+      <div>
+        <div class="punktum-tabs" style="display:flex;flex-wrap:wrap;background:none;padding:0;gap:8px;margin-bottom:16px">
+          ${['', 'active', 'pending', 'inactive'].map((s) => `
+            <button class="punktum-range-pill ${LAEDEN_STATUS === s ? 'active' : ''}" data-lstatus="${s}" type="button">
+              ${s === '' ? `Alle (${countAll})` : s === 'active' ? `Aktiv (${countActive})` : s === 'pending' ? `Wartet (${countPending})` : `Inaktiv (${countInactive})`}
+            </button>
+          `).join('')}
+        </div>
+        <form id="search-form" style="display:flex;gap:8px;margin-bottom:16px">
+          <input type="search" id="search-input" value="${escapeHtml(LAEDEN_SEARCH)}" placeholder="Laden suchen …" style="margin:0" />
+          <button class="punktum-btn small secondary" type="submit" style="margin:0;white-space:nowrap">Suchen</button>
+        </form>
+        <div class="punktum-table-wrap">
+          <table class="punktum-table">
+            <thead><tr><th>Laden</th><th>Kunden</th><th>Status</th><th>Angelegt</th><th></th></tr></thead>
+            <tbody>${(shops || []).map((s) => `
+              <tr>
+                <td><strong>${escapeHtml(s.name)}</strong><br><span class="punktum-hint" style="margin:0">${escapeHtml(s.owner_email || '—')}</span></td>
+                <td>${s.customer_count}</td>
+                <td>${statusBadge(s.status)}</td>
+                <td>${fmtDate(s.created_at)}</td>
+                <td class="punktum-row-actions">
+                  ${s.status === 'pending' && IS_SUPER ? `<button class="punktum-btn small" data-approve="${s.id}" type="button">Freischalten</button>` : ''}
+                  <button class="punktum-btn small secondary" data-view="${s.id}" type="button">${IS_SUPER ? 'Verwalten' : 'Ansehen'}</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="5" style="color:var(--muted)">Keine Läden in dieser Ansicht.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      ${IS_SUPER ? `
+      <div class="punktum-card">
+        <h3 style="margin-bottom:6px">Neuen Laden anlegen</h3>
+        <p class="punktum-hint" style="margin-top:0;text-align:left">Es wird automatisch ein Konto für den Ladenbesitzer erstellt. Die Zugangsdaten werden danach einmalig angezeigt.</p>
+        <form id="new-shop-form">
+          <label for="ns-name">Ladenname</label>
+          <input type="text" id="ns-name" required />
+          <label for="ns-email">E-Mail des Ladenbesitzers</label>
+          <input type="email" id="ns-email" required />
+          <button class="punktum-btn" type="submit">Laden anlegen</button>
+        </form>
+        <div id="new-shop-msg"></div>
+      </div>
+      ` : ''}
+    </div>
+  `;
+
+  el.querySelectorAll('[data-lstatus]').forEach((btn) => btn.addEventListener('click', () => {
+    LAEDEN_STATUS = btn.dataset.lstatus;
+    renderLadenListe(el);
+  }));
+  const showPending = document.getElementById('show-pending');
+  if (showPending) showPending.addEventListener('click', () => { LAEDEN_STATUS = 'pending'; renderLadenListe(el); });
+
+  document.getElementById('search-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    LAEDEN_SEARCH = document.getElementById('search-input').value.trim();
+    renderLadenListe(el);
+  });
+
+  el.querySelectorAll('[data-view]').forEach((btn) => btn.addEventListener('click', () => {
+    SELECTED_SHOP_ID = Number(btn.dataset.view);
+    renderLaeden(el);
+  }));
+  el.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', async () => {
+    await punktumClient.from('shops').update({ status: 'active' }).eq('id', Number(btn.dataset.approve));
+    renderLadenListe(el);
+  }));
+
+  const newShopForm = document.getElementById('new-shop-form');
+  if (newShopForm) {
+    newShopForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('new-shop-msg');
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Lege an …';
+      try {
+        const result = await callManageUsers('create_shop', {
+          shop_name: document.getElementById('ns-name').value.trim(),
+          owner_email: document.getElementById('ns-email').value.trim(),
+        });
+        msg.innerHTML = `<div class="punktum-good">Laden angelegt! Zugangsdaten für den Ladenbesitzer:<br>E-Mail: <strong>${escapeHtml(result.email)}</strong><br>Passwort: <strong>${escapeHtml(result.password)}</strong><br>Bitte jetzt notieren – wird nicht erneut angezeigt.</div>`;
+        newShopForm.reset();
+      } catch (err) {
+        msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
+      }
+      btn.disabled = false; btn.textContent = 'Laden anlegen';
+    });
+  }
+}
+
+async function renderLadenDetail(el, shopId) {
+  const { data: shop, error } = await punktumClient.from('shops').select('*').eq('id', shopId).maybeSingle();
+  if (error || !shop) {
+    el.innerHTML = `<p><a href="#" id="back-to-list">← Alle Läden</a></p><p class="punktum-sub">Laden nicht gefunden.</p>`;
+    document.getElementById('back-to-list').addEventListener('click', (e) => { e.preventDefault(); SELECTED_SHOP_ID = null; renderLaeden(el); });
+    return;
+  }
+  const { data: ownerRows } = await punktumClient.rpc('punktum_admin_get_shop', { p_shop_id: shopId });
+  const ownerEmail = (ownerRows && ownerRows[0] && ownerRows[0].owner_email) || '—';
+  const { count: customerCount } = await punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId);
+
+  const signupLink = `${baseUrl()}signup.html?shop=${shop.id}`;
+  const vcardLink = `${baseUrl()}visitenkarte.html?shop=${shop.id}`;
+
+  el.innerHTML = `
+    <p><a href="#" id="back-to-list">← Alle Läden</a></p>
+    <h1>${escapeHtml(shop.name)}</h1>
+    <p class="punktum-sub">
+      Angelegt am ${fmtDate(shop.created_at)} · ${customerCount || 0} Kunden${shop.customer_limit ? ` von ${shop.customer_limit}` : ''}
+      ${!IS_SUPER ? ' · <span class="punktum-pill">Nur Ansicht (Support)</span>' : ''}
+    </p>
+
+    ${shop.status === 'pending' ? `
+      <div class="punktum-card" style="border-color:rgba(201,162,39,.4);margin-bottom:20px">
+        <p style="margin:0 0 ${IS_SUPER ? '10px' : '0'}">Dieser Laden wartet auf Freischaltung (Self-Service-Registrierung). Solange er nicht aktiv ist, zeigt seine Anmeldeseite Kund:innen einen Hinweis, dass die Anmeldung pausiert ist.</p>
+        ${IS_SUPER ? '<button class="punktum-btn small" id="approve-btn" type="button" style="margin:0">Jetzt freischalten</button>' : ''}
+      </div>
+    ` : ''}
+
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;align-items:start">
+      <div class="punktum-card">
+        <h3 style="margin-bottom:10px">Zugangsdaten</h3>
+        <p style="margin:0 0 6px">E-Mail: <strong>${escapeHtml(ownerEmail)}</strong></p>
+        ${IS_SUPER ? `
+          <form id="shop-form" style="margin-top:14px">
+            <label for="sd-status">Status</label>
+            <select id="sd-status">
+              <option value="active" ${shop.status === 'active' ? 'selected' : ''}>Aktiv</option>
+              <option value="pending" ${shop.status === 'pending' ? 'selected' : ''}>Wartet auf Freischaltung</option>
+              <option value="inactive" ${shop.status === 'inactive' ? 'selected' : ''}>Inaktiv (Laden pausiert)</option>
+            </select>
+            <label for="sd-limit">Kundenlimit (0 = unbegrenzt)</label>
+            <input type="number" id="sd-limit" min="0" value="${shop.customer_limit}" />
+            <button class="punktum-btn" type="submit">Speichern</button>
+          </form>
+          <div id="shop-form-msg"></div>
+          <button class="punktum-btn small secondary" id="reset-pw-btn" type="button" style="margin-top:14px">Neues Passwort erzeugen</button>
+          <div id="reset-pw-msg"></div>
+        ` : `
+          <p style="margin:0">Status: <strong>${shop.status === 'active' ? 'Aktiv' : shop.status === 'pending' ? 'Wartet auf Freischaltung' : 'Inaktiv'}</strong></p>
+          <p style="margin:6px 0 0">Kundenlimit: <strong>${shop.customer_limit ? shop.customer_limit : 'Unbegrenzt'}</strong></p>
+          <p class="punktum-hint" style="text-align:left;margin-top:14px">Status, Kundenlimit und Zugangsdaten kann nur der Super-Admin ändern.</p>
+        `}
+      </div>
+
+      <div>
+        <div class="punktum-card" style="margin-bottom:16px">
+          <h3 style="margin-bottom:8px">Direktlinks</h3>
+          ${linkRow('Anmeldung', signupLink)}
+          ${linkRow('Visitenkarte', vcardLink)}
+        </div>
+        ${IS_SUPER ? `
+          <div class="punktum-card punktum-danger">
+            <h3 style="margin-bottom:8px">Laden löschen</h3>
+            <p class="punktum-hint" style="text-align:left;margin-top:0">Entfernt den Laden, alle seine Kunden und Daten unwiderruflich. Das Konto des Ladenbesitzers bleibt erhalten.</p>
+            <button class="punktum-btn small" id="delete-shop-btn" type="button" style="background:var(--bad);border-color:var(--bad)">Laden löschen</button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('back-to-list').addEventListener('click', (e) => { e.preventDefault(); SELECTED_SHOP_ID = null; renderLaeden(el); });
+  el.querySelectorAll('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = 'Kopiert!'; } catch (e) {}
+  }));
+
+  const approveBtn = document.getElementById('approve-btn');
+  if (approveBtn) approveBtn.addEventListener('click', async () => {
+    await punktumClient.from('shops').update({ status: 'active' }).eq('id', shop.id);
+    renderLadenDetail(el, shopId);
+  });
+
+  const shopForm = document.getElementById('shop-form');
+  if (shopForm) shopForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('shop-form-msg');
+    const { error: updErr } = await punktumClient.from('shops').update({
+      status: document.getElementById('sd-status').value,
+      customer_limit: Number(document.getElementById('sd-limit').value) || 0,
+    }).eq('id', shop.id);
+    msg.innerHTML = updErr ? `<div class="punktum-error">${escapeHtml(updErr.message)}</div>` : '<div class="punktum-good">Gespeichert.</div>';
+    if (!updErr) renderLadenDetail(el, shopId);
+  });
+
+  const resetPwBtn = document.getElementById('reset-pw-btn');
+  if (resetPwBtn) resetPwBtn.addEventListener('click', async () => {
+    const msg = document.getElementById('reset-pw-msg');
+    resetPwBtn.disabled = true;
+    try {
+      const result = await callManageUsers('reset_owner_password', { shop_id: shop.id });
+      msg.innerHTML = `<div class="punktum-good">Neues Passwort: <strong>${escapeHtml(result.password)}</strong><br>Bitte jetzt notieren – wird nicht erneut angezeigt.</div>`;
+    } catch (err) {
+      msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
+    }
+    resetPwBtn.disabled = false;
+  });
+
+  const deleteBtn = document.getElementById('delete-shop-btn');
+  if (deleteBtn) deleteBtn.addEventListener('click', async () => {
+    if (!confirm('Diesen Laden inklusive aller Kunden wirklich unwiderruflich löschen?')) return;
+    await punktumClient.from('shops').delete().eq('id', shop.id);
+    SELECTED_SHOP_ID = null;
+    renderLaeden(el);
+  });
+}
+
+boot();
+</script>
+</body>
+</html>

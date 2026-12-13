@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Stempelkarte – Anmeldung</title>
+<meta name="description" content="Öffentliche Anmeldeseite: neue Kundinnen und Kunden tragen sich hier für die digitale Stempelkarte eines Ladens ein." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<div class="punktum-shell" id="root">
+  <div class="punktum-card" id="card"><p class="punktum-sub">Lädt …</p></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+<script>
+async function init() {
+  const shopId = qs('shop');
+  const card = document.getElementById('card');
+  if (!shopId) {
+    card.innerHTML = '<p>Dieses Anmeldeformular ist aktuell nicht verfügbar.</p>';
+    return;
+  }
+
+  const { data: shop, error } = await punktumClient.rpc('punktum_get_shop_public', { p_shop_id: Number(shopId) }).maybeSingle();
+
+  if (error || !shop) {
+    card.innerHTML = '<p>Dieses Anmeldeformular ist aktuell nicht verfügbar.</p>';
+    return;
+  }
+  document.documentElement.style.setProperty('--accent', shop.color || '#B5730E');
+  document.title = `${shop.name} – Jetzt Stammkunde werden`;
+
+  if (shop.status === 'pending') {
+    card.innerHTML = '<p>Dieser Laden wird gerade eingerichtet und ist in Kürze startklar.</p>';
+    return;
+  }
+  if (shop.status !== 'active') {
+    card.innerHTML = '<p>Die Anmeldung ist für diesen Laden derzeit pausiert.</p>';
+    return;
+  }
+
+  card.innerHTML = `
+    ${shop.logo_url ? `<img src="${escapeHtml(shop.logo_url)}" alt="${escapeHtml(shop.name)}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;margin-bottom:14px" />` : ''}
+    <h1>${escapeHtml(shop.name)} – Jetzt Stammkunde werden</h1>
+    <p class="punktum-sub" style="margin-top:-6px">Trage dich ein und sammle ab sofort digital Stempel. Dauert eine Minute.</p>
+    <form id="signup-form">
+      <label for="name">Name</label>
+      <input type="text" id="name" required />
+      <label for="email">E-Mail (optional)</label>
+      <input type="email" id="email" />
+      <label for="phone">Telefon (optional)</label>
+      <input type="tel" id="phone" />
+      <label for="birthdate">Geburtstag (optional)</label>
+      <input type="date" id="birthdate" />
+      <div class="punktum-check">
+        <input type="checkbox" id="consent" />
+        <label for="consent" style="margin:0;font-weight:400">Ich bin mit der Speicherung meiner Daten gemäß ${shop.privacy_url ? `<a href="${escapeHtml(shop.privacy_url)}" target="_blank" rel="noopener">Datenschutzerklärung</a>` : 'Datenschutzerklärung'} einverstanden.</label>
+      </div>
+      <button class="punktum-btn" type="submit" id="submit-btn">Stempelkarte holen</button>
+    </form>
+    <div id="msg"></div>
+  `;
+
+  document.getElementById('signup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    const btn = document.getElementById('submit-btn');
+    const consent = document.getElementById('consent').checked;
+    if (!consent) { msg.innerHTML = '<div class="punktum-error">Bitte bestätige die Datenschutzerklärung.</div>'; return; }
+
+    btn.disabled = true; btn.textContent = 'Einen Moment …';
+
+    const { data: token, error: signupError } = await punktumClient.rpc('punktum_signup', {
+      p_shop_id: Number(shopId),
+      p_name: document.getElementById('name').value.trim(),
+      p_email: document.getElementById('email').value.trim() || null,
+      p_phone: document.getElementById('phone').value.trim() || null,
+      p_consent: true,
+      p_birthdate: document.getElementById('birthdate').value || null,
+    });
+
+    if (signupError) {
+      const map = { shop_not_active: 'Die Anmeldung ist für diesen Laden derzeit pausiert.', shop_at_limit: 'Die Anmeldung für neue Kunden ist gerade ausgelastet.', name_required: 'Bitte einen Namen angeben.' };
+      msg.innerHTML = `<div class="punktum-error">${escapeHtml(map[signupError.message] || signupError.message)}</div>`;
+      btn.disabled = false; btn.textContent = 'Stempelkarte holen';
+      return;
+    }
+
+    try { localStorage.setItem(`punktum_token_shop_${shopId}`, token); } catch (e2) {}
+    window.location.href = `karte.html?token=${encodeURIComponent(token)}`;
+  });
+}
+init();
+</script>
+</body>
+</html>

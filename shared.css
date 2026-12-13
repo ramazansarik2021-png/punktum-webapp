@@ -1,0 +1,233 @@
+/* Punktum Webapp – gemeinsames Stylesheet (Marke: warmes Cream + Karamell-Akzent,
+   Fraunces für Überschriften, Work Sans für Fließtext – wie im Punktum-Plugin). */
+
+:root {
+  --bg: #FBF7F0;
+  --surface: #FFFFFF;
+  --surface-2: #F3ECDE;
+  --fg: #2B241C;
+  --muted: #8A7E6E;
+  --border: #E7DFD2;
+  --accent: #B5730E;
+  --accent-rgb: 181, 115, 14;
+  --accent-ink: #FFFFFF;
+  --good: #3B6E4F;
+  --bad: #B3304C;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1C1A16;
+    --surface: #262219;
+    --surface-2: #322C21;
+    --fg: #F3EDE2;
+    --muted: #B9AE9C;
+    --border: #40392C;
+    --accent: #E0A64A;
+    --accent-rgb: 224, 166, 74;
+    --accent-ink: #231A08;
+    --good: #6FBE8E;
+    --bad: #E08098;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1C1A16;
+  --surface: #262219;
+  --surface-2: #322C21;
+  --fg: #F3EDE2;
+  --muted: #B9AE9C;
+  --border: #40392C;
+  --accent: #E0A64A;
+  --accent-rgb: 224, 166, 74;
+  --accent-ink: #231A08;
+  --good: #6FBE8E;
+  --bad: #E08098;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; text-wrap: balance; margin: 0 0 .4em; }
+p { line-height: 1.55; }
+a { color: var(--accent); }
+img { max-width: 100%; }
+
+.punktum-shell { max-width: 480px; margin: 0 auto; padding-block: 32px; }
+.punktum-shell.wide { max-width: 1100px; }
+
+.punktum-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 28px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04);
+}
+
+.punktum-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.punktum-brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.punktum-brand span { font-family: 'Fraunces', serif; font-weight: 600; font-size: 20px; }
+
+.punktum-tabs { display: flex; background: var(--surface-2); border-radius: 999px; padding: 4px; margin-bottom: 22px; }
+.punktum-tabs button {
+  flex: 1; border: none; background: transparent; padding: 10px 12px; border-radius: 999px;
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.punktum-tabs button.active { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+label { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+input[type="text"], input[type="email"], input[type="password"], input[type="date"],
+input[type="tel"], input[type="number"], input[type="color"], select, textarea {
+  width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--fg); font-family: inherit; font-size: 15px;
+}
+textarea { resize: vertical; min-height: 80px; }
+input[type="color"] { padding: 4px; height: 44px; cursor: pointer; }
+.punktum-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+.punktum-check input { width: auto; }
+
+.punktum-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; margin-top: 20px; padding: 13px 18px; border-radius: 12px; border: none;
+  background: var(--accent); color: var(--accent-ink); font-family: inherit; font-size: 15px;
+  font-weight: 700; cursor: pointer; text-decoration: none;
+}
+.punktum-btn:disabled { opacity: .55; cursor: not-allowed; }
+.punktum-btn.secondary { background: var(--surface-2); color: var(--fg); }
+.punktum-btn.small { width: auto; margin-top: 0; padding: 8px 14px; font-size: 13px; }
+
+.punktum-hint { color: var(--muted); font-size: 14px; margin-top: 14px; text-align: center; }
+.punktum-error { background: rgba(179,48,76,.12); color: var(--bad); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-top: 16px; }
+.punktum-good { background: rgba(59,110,79,.12); color: var(--good); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-top: 16px; }
+
+/* ---- Stempelgitter ---- */
+.punktum-stampgrid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 18px 0; }
+.punktum-stamp { font-size: 30px; line-height: 1; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: .4; }
+.punktum-stamp.is-filled { color: var(--accent); opacity: 1; transform: scale(1.05); }
+
+/* ---- Vorlagen-Kacheln (Kartendesign / Visitenkarte) ---- */
+.punktum-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin: 14px 0 6px; }
+.punktum-preset-tile {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 10px;
+  cursor: pointer; text-align: center; font-family: inherit; display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.punktum-preset-tile:hover { border-color: var(--accent); }
+.punktum-preset-tile.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .3); }
+.punktum-preset-swatch { font-size: 22px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; }
+.punktum-preset-name { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+
+/* ---- Dashboard-Layout ---- */
+.punktum-app { display: flex; min-height: 100%; }
+.punktum-side {
+  width: 230px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+  padding: 22px 16px; display: flex; flex-direction: column; gap: 4px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+}
+.punktum-side .punktum-brand { padding: 0 10px; }
+.punktum-nav-link {
+  display: block; padding: 10px 12px; border-radius: 10px; color: var(--fg); text-decoration: none;
+  font-size: 14.5px; font-weight: 500;
+}
+.punktum-nav-link.active { background: var(--surface-2); font-weight: 700; }
+.punktum-nav-link:hover { background: var(--surface-2); }
+.punktum-side-footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.punktum-side-footer a { color: var(--muted); }
+
+.punktum-main { flex: 1; min-width: 0; padding: 28px 32px; padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+.punktum-main h1 { font-size: 26px; margin-bottom: 4px; }
+.punktum-sub { color: var(--muted); margin-bottom: 24px; }
+
+.punktum-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 26px; }
+.punktum-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+.punktum-stat .label { color: var(--muted); font-size: 13px; }
+.punktum-stat .value { font-family: 'Fraunces', serif; font-size: 28px; font-weight: 600; margin-top: 4px; }
+
+table.punktum-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.punktum-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+table.punktum-table td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.punktum-table tr:last-child td { border-bottom: none; }
+.punktum-table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.punktum-table-wrap table { min-width: 560px; }
+
+.punktum-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); }
+.punktum-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.punktum-good-text { color: var(--good); }
+.punktum-bad-text { color: var(--bad); }
+.punktum-danger { border-color: rgba(179,48,76,.4) !important; }
+
+.punktum-range-pills { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+.punktum-range-pill { padding: 7px 14px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; border: none; }
+.punktum-range-pill.active { background: var(--accent); color: #fff; }
+
+.punktum-oc-chart { display: flex; align-items: flex-end; gap: 14px; height: 160px; margin: 20px 0 8px; padding: 0 4px; }
+.punktum-oc-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; gap: 8px; }
+.punktum-oc-bars { display: flex; align-items: flex-end; gap: 4px; height: 100%; width: 100%; justify-content: center; }
+.punktum-oc-bar { width: 14px; border-radius: 4px 4px 0 0; min-height: 2px; }
+.punktum-oc-bar-new { background: var(--good); }
+.punktum-oc-bar-lost { background: var(--bad); }
+.punktum-oc-label { font-size: 12px; color: var(--muted); }
+.punktum-oc-legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.punktum-oc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.punktum-oc-dot-new { background: var(--good); }
+.punktum-oc-dot-lost { background: var(--bad); }
+
+.punktum-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.punktum-badge-good { background: rgba(59,110,79,.15); color: var(--good); }
+.punktum-badge-warn { background: rgba(201,162,39,.18); color: #9a7a1a; }
+.punktum-badge-bad { background: rgba(179,48,76,.15); color: var(--bad); }
+
+@media (max-width: 760px) {
+  .punktum-app { flex-direction: column; }
+  .punktum-side { width: 100%; flex-direction: row; align-items: center; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 12px 16px; }
+  .punktum-side .punktum-brand { display: none; }
+  .punktum-side-footer { margin-top: 0; padding-top: 0; border-top: none; margin-left: auto; white-space: nowrap; }
+  .punktum-nav-link { white-space: nowrap; }
+  .punktum-main { padding: 20px 18px; }
+}
+
+/* ---- Öffentliche Visitenkarte: 5 Layout-Varianten ---- */
+.punktum-vcard { max-width: 420px; margin: 0 auto; }
+.punktum-vcard-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px; text-align: center; position: relative; overflow: hidden; }
+.punktum-vcard-logo { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; margin-bottom: 14px; }
+.punktum-vcard-name { font-family: 'Fraunces', serif; font-size: 23px; margin-bottom: 2px; }
+.punktum-vcard-title { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+.punktum-vcard-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); text-align: left; font-size: 14px; }
+.punktum-vcard-row:first-of-type { border-top: none; }
+.punktum-vcard-links { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.punktum-vcard-link-btn { display: block; padding: 11px; border-radius: 12px; background: var(--surface-2); color: var(--fg); text-decoration: none; font-weight: 600; font-size: 14px; }
+.punktum-vcard-qr { margin-top: 20px; }
+.punktum-vcard-qr img { border-radius: 10px; }
+
+.punktum-vcard-layout-banner .punktum-vcard-banner {
+  margin: -28px -28px 18px; padding: 34px 20px 44px;
+  background: linear-gradient(135deg, rgba(var(--accent-rgb),1), rgba(var(--accent-rgb),.65));
+}
+.punktum-vcard-layout-banner .punktum-vcard-logo { margin-bottom: -44px; border: 4px solid var(--surface); }
+
+.punktum-vcard-layout-minimal {
+  background-image: radial-gradient(rgba(var(--accent-rgb),.25) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.punktum-vcard-layout-framed { border: 3px solid rgba(var(--accent-rgb),.55);
+  background-image: repeating-linear-gradient(135deg, rgba(var(--accent-rgb),.05) 0 10px, transparent 10px 20px); }
+.punktum-vcard-layout-framed .punktum-vcard-link-btn { background: rgba(var(--accent-rgb),.14); }
+
+.punktum-vcard-layout-dark { background: #1C1A16; color: #F3EDE2; }
+.punktum-vcard-layout-dark { background-image: radial-gradient(circle at 50% 0%, rgba(var(--accent-rgb),.25), transparent 60%); }
+.punktum-vcard-layout-dark .punktum-vcard-title, .punktum-vcard-layout-dark .punktum-vcard-row { color: #D8CEBC; }
+.punktum-vcard-layout-dark .punktum-vcard-row { border-color: #3A352C; }
+.punktum-vcard-layout-dark .punktum-vcard-link-btn { background: rgba(255,255,255,.08); color: #F3EDE2; }
+
+@media (max-width: 420px) {
+  .punktum-shell { padding-inline: 4px; }
+}

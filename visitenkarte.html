@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Digitale Visitenkarte</title>
+<meta name="description" content="Öffentliche digitale Visitenkarte eines Ladens: Kontaktdaten, Links und QR-Code zum Teilen." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<div class="punktum-vcard" id="root" style="padding-block:32px">
+  <div class="punktum-vcard-card" id="card"><p class="punktum-sub">Lädt …</p></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+<script>
+async function init() {
+  const shopId = qs('shop');
+  const card = document.getElementById('card');
+  if (!shopId) { card.innerHTML = '<p>Diese Visitenkarte ist aktuell nicht verfügbar.</p>'; return; }
+
+  const { data: shop, error } = await punktumClient.rpc('punktum_get_shop_public', { p_shop_id: Number(shopId) }).maybeSingle();
+  if (error || !shop) { card.innerHTML = '<p>Diese Visitenkarte ist aktuell nicht verfügbar.</p>'; return; }
+
+  const vcardColor = shop.vcard_color || shop.color || '#B5730E';
+  const layout = VCARD_LAYOUTS[shop.vcard_layout] ? shop.vcard_layout : 'classic';
+  document.documentElement.style.setProperty('--accent', vcardColor);
+  document.documentElement.style.setProperty('--accent-rgb', hexToRgbChannels(vcardColor));
+  card.className = `punktum-vcard-card punktum-vcard-layout-${layout}`;
+  document.title = `${shop.vcard_full_name || shop.name} – Visitenkarte`;
+
+  const displayName = shop.vcard_full_name || shop.name;
+  const links = Array.isArray(shop.vcard_links) ? shop.vcard_links : [];
+  const qrSrc = qrUrl(window.location.href, 200);
+
+  let logoHtml = '';
+  if (shop.logo_url) {
+    logoHtml = `<img class="punktum-vcard-logo" src="${escapeHtml(shop.logo_url)}" alt="${escapeHtml(shop.name)}" />`;
+  }
+
+  card.innerHTML = `
+    ${layout === 'banner' ? `<div class="punktum-vcard-banner">${logoHtml}</div>` : logoHtml}
+    <div class="punktum-vcard-name">${escapeHtml(displayName)}</div>
+    ${shop.vcard_job_title ? `<div class="punktum-vcard-title">${escapeHtml(shop.vcard_job_title)}</div>` : ''}
+    ${!shop.vcard_job_title ? `<div class="punktum-vcard-title">${escapeHtml(shop.name)}</div>` : ''}
+    ${shop.vcard_phone ? `<div class="punktum-vcard-row">📞 ${escapeHtml(shop.vcard_phone)}</div>` : ''}
+    ${shop.vcard_email ? `<div class="punktum-vcard-row">✉️ ${escapeHtml(shop.vcard_email)}</div>` : ''}
+    ${shop.vcard_address ? `<div class="punktum-vcard-row">📍 ${escapeHtml(shop.vcard_address)}</div>` : ''}
+    ${shop.vcard_website ? `<div class="punktum-vcard-row">🌐 ${escapeHtml(shop.vcard_website)}</div>` : ''}
+    ${links.length ? `<div class="punktum-vcard-links">${links.map((l) => `<a class="punktum-vcard-link-btn" href="${escapeHtml(l.url || '#')}" target="_blank" rel="noopener">${escapeHtml(l.label || l.url || 'Link')}</a>`).join('')}</div>` : ''}
+    ${shop.vcard_show_stamp_link ? `<div class="punktum-vcard-links"><a class="punktum-vcard-link-btn" href="signup.html?shop=${encodeURIComponent(shopId)}">Stempelkarte holen</a></div>` : ''}
+    <div class="punktum-vcard-qr"><img src="${qrSrc}" width="140" height="140" alt="QR-Code dieser Visitenkarte" /></div>
+    <div id="offers-area"></div>
+  `;
+
+  renderOffers(Number(shopId));
+}
+
+async function renderOffers(shopId) {
+  const area = document.getElementById('offers-area');
+  const { data: offers } = await punktumClient.rpc('punktum_get_active_offers', { p_shop_id: shopId });
+  if (!offers || !offers.length) return;
+
+  area.innerHTML = offers.map((o) => offerCardHtml(o)).join('');
+
+  offers.forEach((o) => {
+    if (o.type === 'bid' && o.bid_mode === 'dutch' && o.ends_at && !o.winner_interest_id) {
+      const priceEl = area.querySelector(`[data-dutch-price="${o.id}"]`);
+      if (priceEl) {
+        const tick = () => { priceEl.textContent = `${fmtMoney(dutchCurrentPrice(o))} €`; };
+        tick();
+        setInterval(tick, 3000);
+      }
+    }
+    const form = area.querySelector(`[data-offer-form="${o.id}"]`);
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = area.querySelector(`[data-offer-msg="${o.id}"]`);
+      const btn = form.querySelector('button[type=submit]');
+      const name = form.querySelector('[data-f=name]').value.trim();
+      const email = form.querySelector('[data-f=email]').value.trim();
+      const priceInput = form.querySelector('[data-f=price]');
+      btn.disabled = true;
+      try {
+        if (o.type === 'bid' && o.bid_mode === 'dutch') {
+          const { data: result, error } = await punktumClient.rpc('punktum_claim_dutch_offer', { p_offer_id: o.id, p_name: name, p_email: email }).maybeSingle();
+          if (error) throw error;
+          msg.innerHTML = result && result.claimed
+            ? `<div class="punktum-good">Zugeschlagen für ${fmtMoney(result.price)} €! Der Laden meldet sich bei dir.</div>`
+            : `<div class="punktum-error">Leider zu spät – das Angebot wurde gerade vergeben.</div>`;
+          if (result && result.claimed) form.hidden = true;
+        } else {
+          const price = priceInput ? parseFloat((priceInput.value || '0').replace(',', '.')) || 0 : 0;
+          const { error } = await punktumClient.rpc('punktum_offer_interest', { p_offer_id: o.id, p_name: name, p_email: email, p_price: price });
+          if (error) throw error;
+          msg.innerHTML = '<div class="punktum-good">Danke! Der Laden meldet sich bei dir.</div>';
+          form.reset();
+        }
+      } catch (err) {
+        msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message || 'Das hat leider nicht geklappt.')}</div>`;
+      }
+      btn.disabled = false;
+    });
+  });
+}
+
+function offerCardHtml(o) {
+  const title = escapeHtml(o.title);
+  const desc = o.description ? `<p style="margin:6px 0">${escapeHtml(o.description)}</p>` : '';
+  const price = o.price ? `<p style="margin:6px 0;font-weight:600">${escapeHtml(o.price)}</p>` : '';
+
+  let statusHtml = '';
+  let formHtml = '';
+
+  if (o.type === 'countdown') {
+    statusHtml = o.ends_at ? `<p class="punktum-hint" style="text-align:left">Läuft bis ${fmtDateTime(o.ends_at)}</p>` : '';
+  } else if (o.type === 'goal') {
+    statusHtml = `<p class="punktum-hint" style="text-align:left">${o.interest_count} von ${o.goal_quantity} Interessenten</p>`;
+  } else if (o.type === 'bid') {
+    if (o.bid_mode === 'offer') {
+      statusHtml = `<p class="punktum-hint" style="text-align:left">Richtpreis: ${o.start_price ? fmtMoney(o.start_price) + ' €' : '–'}</p>`;
+    } else if (o.bid_mode === 'auction') {
+      statusHtml = `<p class="punktum-hint" style="text-align:left">Aktuelles Höchstgebot: ${o.top_bid ? fmtMoney(o.top_bid) + ' €' : 'noch keins'}${o.ends_at ? ` · Ende: ${fmtDateTime(o.ends_at)}` : ''}</p>`;
+    } else if (o.bid_mode === 'dutch') {
+      statusHtml = o.winner_interest_id
+        ? `<p class="punktum-hint" style="text-align:left">Bereits vergeben.</p>`
+        : `<p style="margin:6px 0;font-weight:600">Aktueller Preis: <span data-dutch-price="${o.id}">${fmtMoney(o.start_price)} €</span></p>`;
+    }
+  }
+
+  if ((o.type === 'bid' && o.bid_mode === 'dutch' && o.winner_interest_id)) {
+    formHtml = '';
+  } else if (o.type === 'bid' && o.bid_mode === 'dutch') {
+    formHtml = `
+      <form data-offer-form="${o.id}" style="margin-top:10px;text-align:left">
+        <label>Name<input type="text" data-f="name" required /></label>
+        <label>E-Mail<input type="email" data-f="email" required /></label>
+        <button class="punktum-btn small" type="submit">Ich nehme es</button>
+      </form>
+    `;
+  } else if (o.type === 'bid') {
+    formHtml = `
+      <form data-offer-form="${o.id}" style="margin-top:10px;text-align:left">
+        <label>Name<input type="text" data-f="name" required /></label>
+        <label>E-Mail<input type="email" data-f="email" required /></label>
+        <label>Dein Preisvorschlag (€)<input type="text" inputmode="decimal" data-f="price" required /></label>
+        <button class="punktum-btn small" type="submit">${o.bid_mode === 'auction' ? 'Bieten' : 'Vorschlagen'}</button>
+      </form>
+    `;
+  } else {
+    formHtml = `
+      <form data-offer-form="${o.id}" style="margin-top:10px;text-align:left">
+        <label>Name<input type="text" data-f="name" required /></label>
+        <label>E-Mail<input type="email" data-f="email" required /></label>
+        <button class="punktum-btn small" type="submit">Ich bin interessiert</button>
+      </form>
+    `;
+  }
+
+  return `
+    <div class="punktum-card" style="margin-top:16px;text-align:left">
+      <h3 style="margin-bottom:0">${title}</h3>
+      ${desc}${price}${statusHtml}${formHtml}
+      <div data-offer-msg="${o.id}"></div>
+    </div>
+  `;
+}
+
+init();
+</script>
+</body>
+</html>

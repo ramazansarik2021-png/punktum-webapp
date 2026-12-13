@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Punktum – Dashboard</title>
+<meta name="description" content="Geschäftskonto-Dashboard: Übersicht, Kundenliste, Schnell-Stempel sowie Karten- und Visitenkarten-Gestaltung für Ladenbesitzer:innen." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<div class="punktum-app" id="app" hidden>
+  <div class="punktum-side">
+    <div class="punktum-brand"><span class="dot"></span><span>Punktum</span></div>
+    <a class="punktum-nav-link" data-view="uebersicht" href="#uebersicht">Übersicht</a>
+    <a class="punktum-nav-link" data-view="kunden" href="#kunden">Kunden</a>
+    <a class="punktum-nav-link" data-view="schnellstempel" href="#schnellstempel">Schnell-Stempel</a>
+    <a class="punktum-nav-link" data-view="nachrichten" href="#nachrichten">Nachrichten</a>
+    <a class="punktum-nav-link" data-view="kampagnen" href="#kampagnen">Kampagnen</a>
+    <a class="punktum-nav-link" data-view="angebote" href="#angebote">Angebote</a>
+    <a class="punktum-nav-link" data-view="geschenkkarten" href="#geschenkkarten">Geschenkkarten</a>
+    <a class="punktum-nav-link" data-view="segmente" href="#segmente">Segmente</a>
+    <a class="punktum-nav-link" data-view="automatisierungen" href="#automatisierungen">Automatisierungen</a>
+    <a class="punktum-nav-link" data-view="mitarbeiter" href="#mitarbeiter">Mitarbeiter</a>
+    <a class="punktum-nav-link" data-view="qr" href="#qr">QR &amp; Aufsteller</a>
+    <a class="punktum-nav-link" data-view="karte" href="#karte">Karte gestalten</a>
+    <a class="punktum-nav-link" data-view="visitenkarte" href="#visitenkarte">Visitenkarte</a>
+    <div class="punktum-side-footer">
+      <div id="shop-name-label" style="font-weight:600;color:var(--fg)"></div>
+      <a href="#" id="logout-link">Abmelden</a>
+    </div>
+  </div>
+  <div class="punktum-main">
+    <div id="main-content"><p class="punktum-sub">Lädt …</p></div>
+  </div>
+</div>
+<div class="punktum-shell" id="loading-shell"><div class="punktum-card"><p class="punktum-sub">Lädt …</p></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+<script>
+let CURRENT_SHOP = null;
+let CURRENT_PROFILE = null;
+
+async function boot() {
+  const auth = await requireShopSession('index.html');
+  if (!auth) return;
+  CURRENT_PROFILE = auth.profile;
+
+  if (['super_admin', 'support'].includes(auth.profile.role)) {
+    window.location.href = 'admin.html';
+    return;
+  }
+  if (!['shop_owner', 'staff'].includes(auth.profile.role)) {
+    document.getElementById('loading-shell').innerHTML = '<div class="punktum-card"><p>Zu diesem Konto gehört keine erkannte Rolle. Bitte wende dich an den Support.</p></div>';
+    return;
+  }
+
+  let shop;
+  if (auth.profile.role === 'shop_owner') {
+    const { data } = await punktumClient.from('shops').select('*').eq('owner_user_id', auth.session.user.id).maybeSingle();
+    shop = data;
+  } else {
+    const { data: staffRow } = await punktumClient.from('staff').select('shop_id').eq('user_id', auth.session.user.id).maybeSingle();
+    if (staffRow) {
+      const { data } = await punktumClient.from('shops').select('*').eq('id', staffRow.shop_id).maybeSingle();
+      shop = data;
+    }
+  }
+
+  if (!shop) {
+    document.getElementById('loading-shell').innerHTML = '<div class="punktum-card"><p>Zu deinem Konto gehört noch kein Laden.</p></div>';
+    return;
+  }
+
+  CURRENT_SHOP = shop;
+  document.getElementById('loading-shell').hidden = true;
+  document.getElementById('app').hidden = false;
+  document.getElementById('shop-name-label').textContent = shop.name;
+
+  document.getElementById('logout-link').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await punktumClient.auth.signOut();
+    window.location.href = 'index.html';
+  });
+
+  window.addEventListener('hashchange', route);
+  route();
+}
+
+function setActiveNav(view) {
+  document.querySelectorAll('.punktum-nav-link').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
+}
+
+function route() {
+  const view = (window.location.hash || '#uebersicht').slice(1);
+  setActiveNav(view);
+  const el = document.getElementById('main-content');
+  el.innerHTML = '<p class="punktum-sub">Lädt …</p>';
+  if (view === 'kunden') return renderKunden(el);
+  if (view === 'schnellstempel') return renderSchnellstempel(el);
+  if (view === 'karte') return renderKarte(el);
+  if (view === 'visitenkarte') return renderVisitenkarte(el);
+  if (view === 'nachrichten') return renderNachrichten(el);
+  if (view === 'kampagnen') return renderKampagnen(el);
+  if (view === 'angebote') return renderAngebote(el);
+  if (view === 'geschenkkarten') return renderGeschenkkarten(el);
+  if (view === 'segmente') return renderSegmente(el);
+  if (view === 'automatisierungen') return renderAutomatisierungen(el);
+  if (view === 'mitarbeiter') return renderMitarbeiter(el);
+  if (view === 'qr') return renderQr(el);
+  return renderUebersicht(el);
+}
+
+/* ---------------- Übersicht ---------------- */
+async function renderUebersicht(el) {
+  const { data: customers } = await punktumClient.from('customers').select('stamps,rewards_redeemed,created_at,is_demo').eq('shop_id', CURRENT_SHOP.id);
+  const list = customers || [];
+  const total = list.length;
+  const totalStamps = list.reduce((s, c) => s + (c.stamps || 0), 0);
+  const totalRewards = list.reduce((s, c) => s + (c.rewards_redeemed || 0), 0);
+  const weekAgo = new Date(Date.now() - 7 * 86400000);
+  const newThisWeek = list.filter((c) => new Date(c.created_at) > weekAgo).length;
+
+  const signupLink = `${baseUrl()}signup.html?shop=${CURRENT_SHOP.id}`;
+  const vcardLink = `${baseUrl()}visitenkarte.html?shop=${CURRENT_SHOP.id}`;
+
+  el.innerHTML = `
+    <h1>Übersicht</h1>
+    <p class="punktum-sub">${escapeHtml(CURRENT_SHOP.name)} · aktualisiert gerade eben</p>
+    <div class="punktum-stats">
+      <div class="punktum-stat"><div class="label">Kunden insgesamt</div><div class="value">${total}</div></div>
+      <div class="punktum-stat"><div class="label">Neu diese Woche</div><div class="value">${newThisWeek}</div></div>
+      <div class="punktum-stat"><div class="label">Offene Stempel</div><div class="value">${totalStamps}</div></div>
+      <div class="punktum-stat"><div class="label">Eingelöste Prämien</div><div class="value">${totalRewards}</div></div>
+    </div>
+    <div class="punktum-card">
+      <h3 style="margin-bottom:10px">Links zum Teilen</h3>
+      ${linkRow('Anmeldung (für neue Kunden)', signupLink)}
+      ${linkRow('Visitenkarte', vcardLink)}
+    </div>
+  `;
+  el.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = 'Kopiert!'; setTimeout(() => (btn.textContent = 'Kopieren'), 1500); }
+      catch (e) { /* Zwischenablage evtl. nicht verfügbar */ }
+    });
+  });
+}
+
+/* ---------------- Kunden ---------------- */
+async function renderKunden(el) {
+  const { data: customers } = await punktumClient.from('customers').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+  const list = customers || [];
+
+  el.innerHTML = `
+    <h1>Kunden</h1>
+    <p class="punktum-sub">${list.length} Kunden insgesamt</p>
+    <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+      <input type="text" id="search" placeholder="Suchen nach Name oder E-Mail …" style="max-width:280px" />
+    </div>
+    <div class="punktum-table-wrap">
+      <table class="punktum-table">
+        <thead><tr><th>Kunde</th><th>Stempel</th><th>Erstellt</th><th>Aktion</th></tr></thead>
+        <tbody id="customer-rows"></tbody>
+      </table>
+    </div>
+  `;
+
+  function draw(filter) {
+    const f = (filter || '').toLowerCase();
+    const rows = list.filter((c) => !f || c.name.toLowerCase().includes(f) || (c.email || '').toLowerCase().includes(f));
+    document.getElementById('customer-rows').innerHTML = rows.map((c) => `
+      <tr data-id="${c.id}">
+        <td><strong>${escapeHtml(c.name)}</strong><br><span style="color:var(--muted);font-size:12.5px">${escapeHtml(c.email || c.phone || '–')}</span></td>
+        <td>${c.stamps} / ${CURRENT_SHOP.stamps_required}${c.rewards_redeemed ? ` <span class="punktum-pill">${c.rewards_redeemed}× eingelöst</span>` : ''}</td>
+        <td>${new Date(c.created_at).toLocaleDateString('de-DE')}</td>
+        <td><div class="punktum-row-actions">
+          <button class="punktum-btn small secondary" data-action="minus" type="button">−1</button>
+          <button class="punktum-btn small" data-action="plus" type="button">+1 Stempel</button>
+        </div></td>
+      </tr>
+    `).join('') || '<tr><td colspan="4" style="color:var(--muted)">Keine Kunden gefunden.</td></tr>';
+
+    document.querySelectorAll('#customer-rows [data-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tr = btn.closest('tr');
+        const id = Number(tr.dataset.id);
+        const customer = list.find((c) => c.id === id);
+        const delta = btn.dataset.action === 'plus' ? 1 : -1;
+        await stampCustomer(CURRENT_SHOP, customer, CURRENT_PROFILE.id, delta);
+        renderKunden(el);
+      });
+    });
+  }
+
+  draw('');
+  document.getElementById('search').addEventListener('input', (e) => draw(e.target.value));
+}
+
+/* ---------------- Schnell-Stempel ---------------- */
+async function renderSchnellstempel(el) {
+  el.innerHTML = `
+    <h1>Schnell-Stempel</h1>
+    <p class="punktum-sub">Kund:in suchen und direkt an der Kasse einen Stempel geben.</p>
+    <div class="punktum-card">
+      <label for="qs-search">Name, E-Mail oder Telefon</label>
+      <input type="text" id="qs-search" placeholder="z. B. Max" />
+    </div>
+    <div id="qs-results" style="margin-top:16px"></div>
+  `;
+  const input = document.getElementById('qs-search');
+  let timer;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(doSearch, 250);
+  });
+
+  async function doSearch() {
+    const term = input.value.trim();
+    const results = document.getElementById('qs-results');
+    if (term.length < 2) { results.innerHTML = ''; return; }
+    const { data } = await punktumClient
+      .from('customers').select('*').eq('shop_id', CURRENT_SHOP.id)
+      .or(`name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`)
+      .limit(10);
+    const list = data || [];
+    results.innerHTML = list.map((c) => `
+      <div class="punktum-card" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px" data-id="${c.id}">
+        <div><strong>${escapeHtml(c.name)}</strong><br><span style="color:var(--muted);font-size:13px">${c.stamps} / ${CURRENT_SHOP.stamps_required} Stempel · ${escapeHtml(c.email || c.phone || '')}</span></div>
+        <button class="punktum-btn small" type="button" data-stamp="${c.id}">+1 Stempel</button>
+      </div>
+    `).join('') || '<p class="punktum-sub">Keine Treffer.</p>';
+
+    results.querySelectorAll('[data-stamp]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const customer = list.find((c) => c.id === Number(btn.dataset.stamp));
+        btn.disabled = true; btn.textContent = '…';
+        const res = await stampCustomer(CURRENT_SHOP, customer, CURRENT_PROFILE.id, 1);
+        btn.textContent = res.multiplier > 1 ? `✓ ${res.multiplier}x gestempelt` : '✓ Gestempelt';
+      });
+    });
+  }
+}
+
+/* ---------------- Karte gestalten ---------------- */
+async function renderKarte(el) {
+  const shop = CURRENT_SHOP;
+  el.innerHTML = `
+    <h1>Karte gestalten</h1>
+    <p class="punktum-sub">Logo, Farbe und Prämie – so sieht die Stempelkarte deiner Kunden aus.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:6px">Design-Vorlagen</h3>
+      <p class="punktum-sub" style="margin-top:0">Auswählen übernimmt Farbe &amp; Stempel-Form direkt unten.</p>
+      <div class="punktum-preset-grid" id="preset-grid"></div>
+    </div>
+    <div class="punktum-card">
+      <form id="card-form">
+        <label for="color">Akzentfarbe</label>
+        <input type="color" id="color" value="${shop.color}" />
+        <label for="shape">Stempel-Form</label>
+        <select id="shape">${Object.keys(STAMP_SHAPES).map((s) => `<option value="${s}" ${s === shop.stamp_shape ? 'selected' : ''}>${STAMP_SHAPES[s]}</option>`).join('')}</select>
+        <label for="required">Stempel bis zur Prämie</label>
+        <input type="number" id="required" min="1" max="30" value="${shop.stamps_required}" />
+        <label for="reward">Prämientext</label>
+        <input type="text" id="reward" value="${escapeHtml(shop.reward_text)}" placeholder="z. B. 1 Kaffee gratis" />
+        <button class="punktum-btn" type="submit">Speichern</button>
+      </form>
+      <div id="msg"></div>
+      <h3 style="margin:22px 0 4px">Vorschau</h3>
+      <div class="punktum-stampgrid" id="preview-grid" style="justify-content:flex-start"></div>
+    </div>
+  `;
+
+  const colorInput = document.getElementById('color');
+  const shapeInput = document.getElementById('shape');
+  const requiredInput = document.getElementById('required');
+
+  function updatePreview() {
+    document.documentElement.style.setProperty('--accent', colorInput.value);
+    const n = Math.max(1, Number(requiredInput.value) || 1);
+    document.getElementById('preview-grid').innerHTML = renderStampGrid(n, Math.min(3, n), shapeInput.value);
+  }
+  colorInput.addEventListener('input', updatePreview);
+  shapeInput.addEventListener('change', updatePreview);
+  requiredInput.addEventListener('input', updatePreview);
+  updatePreview();
+
+  const grid = document.getElementById('preset-grid');
+  grid.innerHTML = designPresets().map((p) => `
+    <button type="button" class="punktum-preset-tile" data-color="${p.color}" data-shape="${p.shape}">
+      <span class="punktum-preset-swatch" style="background:${p.color}">${stampGlyph(p.shape, true)}</span>
+      <span class="punktum-preset-name">${escapeHtml(p.name)}</span>
+    </button>
+  `).join('');
+  grid.querySelectorAll('.punktum-preset-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      colorInput.value = tile.dataset.color;
+      shapeInput.value = tile.dataset.shape;
+      updatePreview();
+    });
+  });
+
+  document.getElementById('card-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    const { error } = await punktumClient.from('shops').update({
+      color: colorInput.value,
+      stamp_shape: shapeInput.value,
+      stamps_required: Number(requiredInput.value) || 8,
+      reward_text: document.getElementById('reward').value.trim(),
+    }).eq('id', shop.id);
+    if (error) { msg.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+    Object.assign(CURRENT_SHOP, { color: colorInput.value, stamp_shape: shapeInput.value, stamps_required: Number(requiredInput.value), reward_text: document.getElementById('reward').value.trim() });
+    msg.innerHTML = `<div class="punktum-good">Gespeichert.</div>`;
+  });
+}
+
+/* ---------------- Visitenkarte gestalten ---------------- */
+async function renderVisitenkarte(el) {
+  const shop = CURRENT_SHOP;
+  const links = Array.isArray(shop.vcard_links) ? shop.vcard_links : [];
+  const vcardColor = shop.vcard_color || shop.color;
+
+  el.innerHTML = `
+    <h1>Visitenkarte</h1>
+    <p class="punktum-sub">Kontaktdaten und Design deiner digitalen Visitenkarte.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:6px">Design-Vorlagen</h3>
+      <div class="punktum-preset-grid" id="vpreset-grid"></div>
+    </div>
+    <div class="punktum-card">
+      <form id="vcard-form">
+        <label for="full_name">Name</label>
+        <input type="text" id="full_name" value="${escapeHtml(shop.vcard_full_name)}" placeholder="${escapeHtml(shop.name)}" />
+        <label for="job_title">Position / Branche</label>
+        <input type="text" id="job_title" value="${escapeHtml(shop.vcard_job_title)}" />
+        <label for="phone">Telefon</label>
+        <input type="tel" id="phone" value="${escapeHtml(shop.vcard_phone)}" />
+        <label for="vemail">E-Mail</label>
+        <input type="email" id="vemail" value="${escapeHtml(shop.vcard_email)}" />
+        <label for="address">Adresse</label>
+        <input type="text" id="address" value="${escapeHtml(shop.vcard_address)}" />
+        <label for="website">Website</label>
+        <input type="text" id="website" value="${escapeHtml(shop.vcard_website)}" />
+        <label for="vcolor">Farbe</label>
+        <input type="color" id="vcolor" value="${vcardColor}" />
+        <label for="layout">Kartenstil</label>
+        <select id="layout">${Object.keys(VCARD_LAYOUTS).map((l) => `<option value="${l}" ${l === shop.vcard_layout ? 'selected' : ''}>${VCARD_LAYOUTS[l]}</option>`).join('')}</select>
+        <div class="punktum-check"><input type="checkbox" id="show_stamp_link" ${shop.vcard_show_stamp_link ? 'checked' : ''} /><label for="show_stamp_link" style="margin:0;font-weight:400">Link zur Stempelkarte anzeigen</label></div>
+        <button class="punktum-btn" type="submit">Speichern</button>
+      </form>
+      <div id="msg"></div>
+      <p class="punktum-hint">Öffentlicher Link: <a href="visitenkarte.html?shop=${shop.id}" target="_blank">visitenkarte.html?shop=${shop.id}</a></p>
+    </div>
+  `;
+
+  const colorInput = document.getElementById('vcolor');
+  const layoutInput = document.getElementById('layout');
+  const grid = document.getElementById('vpreset-grid');
+  grid.innerHTML = vcardPresets().map((p) => `
+    <button type="button" class="punktum-preset-tile" data-color="${p.color}" data-layout="${p.layout}">
+      <span class="punktum-preset-swatch" style="background:${p.color}">●</span>
+      <span class="punktum-preset-name">${escapeHtml(p.name)}</span>
+    </button>
+  `).join('');
+  grid.querySelectorAll('.punktum-preset-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      colorInput.value = tile.dataset.color;
+      layoutInput.value = tile.dataset.layout;
+    });
+  });
+
+  document.getElementById('vcard-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    const payload = {
+      vcard_full_name: document.getElementById('full_name').value.trim(),
+      vcard_job_title: document.getElementById('job_title').value.trim(),
+      vcard_phone: document.getElementById('phone').value.trim(),
+      vcard_email: document.getElementById('vemail').value.trim(),
+      vcard_address: document.getElementById('address').value.trim(),
+      vcard_website: document.getElementById('website').value.trim(),
+      vcard_color: colorInput.value,
+      vcard_layout: layoutInput.value,
+      vcard_show_stamp_link: document.getElementById('show_stamp_link').checked,
+    };
+    const { error } = await punktumClient.from('shops').update(payload).eq('id', shop.id);
+    if (error) { msg.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+    Object.assign(CURRENT_SHOP, payload);
+    msg.innerHTML = `<div class="punktum-good">Gespeichert.</div>`;
+  });
+}
+
+/* ---------------- Nachrichten ---------------- */
+async function renderNachrichten(el) {
+  const { data: messages } = await punktumClient.from('messages').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+  const list = messages || [];
+
+  el.innerHTML = `
+    <h1>Nachrichten</h1>
+    <p class="punktum-sub">Die aktive Nachricht erscheint als Banner auf der Stempelkarten-Seite deiner Kunden.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:10px">Neue Nachricht</h3>
+      <form id="msg-form">
+        <label for="m-title">Titel</label>
+        <input type="text" id="m-title" required />
+        <label for="m-body">Text</label>
+        <textarea id="m-body" rows="3" required></textarea>
+        <button class="punktum-btn" type="submit">Veröffentlichen</button>
+      </form>
+    </div>
+    <div id="msg-list">${list.length ? '' : '<p class="punktum-sub">Noch keine Nachrichten veröffentlicht.</p>'}</div>
+  `;
+
+  const listEl = document.createElement('div');
+  list.forEach((m) => {
+    const row = document.createElement('div');
+    row.className = 'punktum-card';
+    row.style.marginBottom = '12px';
+    row.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+        <div>
+          <strong>${escapeHtml(m.title)}</strong> ${m.active ? '<span class="punktum-pill" style="background:rgba(59,110,79,.15);color:var(--good)">Aktiv</span>' : ''}
+          <p style="margin:4px 0 0">${escapeHtml(m.body)}</p>
+          <span class="punktum-hint" style="margin-top:4px;display:block">${fmtDate(m.created_at)}</span>
+        </div>
+        <div class="punktum-row-actions">
+          <button class="punktum-btn small secondary" data-toggle="${m.id}" data-active="${m.active ? 0 : 1}" type="button">${m.active ? 'Deaktivieren' : 'Aktivieren'}</button>
+          <button class="punktum-btn small secondary" data-delete="${m.id}" type="button">Löschen</button>
+        </div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+  document.getElementById('msg-list').appendChild(listEl);
+
+  listEl.querySelectorAll('[data-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (btn.dataset.active === '1') {
+      await punktumClient.from('messages').update({ active: false }).eq('shop_id', CURRENT_SHOP.id).eq('active', true);
+    }
+    await punktumClient.from('messages').update({ active: btn.dataset.active === '1' }).eq('id', Number(btn.dataset.toggle));
+    renderNachrichten(el);
+  }));
+  listEl.querySelectorAll('[data-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+    await punktumClient.from('messages').delete().eq('id', Number(btn.dataset.delete));
+    renderNachrichten(el);
+  }));
+
+  document.getElementById('msg-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await punktumClient.from('messages').update({ active: false }).eq('shop_id', CURRENT_SHOP.id).eq('active', true);
+    await punktumClient.from('messages').insert({
+      shop_id: CURRENT_SHOP.id, title: document.getElementById('m-title').value.trim(),
+      body: document.getElementById('m-body').value.trim(), active: true,
+    });
+    renderNachrichten(el);
+  });
+}
+
+/* ---------------- Mitarbeiter ---------------- */
+async function renderMitarbeiter(el) {
+  if (CURRENT_PROFILE.role !== 'shop_owner') {
+    el.innerHTML = '<h1>Mitarbeiter</h1><p class="punktum-sub">Nur Ladenbesitzer:innen können Mitarbeiter verwalten.</p>';
+    return;
+  }
+  const { data: staff } = await punktumClient.from('staff').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+  const list = staff || [];
+
+  el.innerHTML = `
+    <h1>Mitarbeiter</h1>
+    <p class="punktum-sub">Mitarbeiter-Konten sehen nur „Schnell-Stempel“ – keine Kundenliste, kein Kartendesign, keine Einstellungen.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:10px">Neuer Mitarbeiter</h3>
+      <form id="staff-form">
+        <label for="s-email">E-Mail</label>
+        <input type="email" id="s-email" required />
+        <label for="s-name">Name (optional)</label>
+        <input type="text" id="s-name" />
+        <button class="punktum-btn" type="submit">Mitarbeiter anlegen</button>
+      </form>
+      <div id="staff-msg"></div>
+    </div>
+    <div class="punktum-table-wrap">
+      <table class="punktum-table">
+        <thead><tr><th>Mitarbeiter</th><th>Seit</th><th></th></tr></thead>
+        <tbody id="staff-rows">${list.map((s) => `
+          <tr data-id="${s.id}"><td>Mitarbeiter-Konto</td><td>${fmtDate(s.created_at)}</td>
+          <td><button class="punktum-btn small secondary" data-remove="${s.id}" type="button">Entfernen</button></td></tr>
+        `).join('') || '<tr><td colspan="3" style="color:var(--muted)">Noch keine Mitarbeiter angelegt.</td></tr>'}</tbody>
+      </table>
+    </div>
+  `;
+
+  document.querySelectorAll('[data-remove]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Diesen Mitarbeiter wirklich entfernen?')) return;
+    await punktumClient.from('staff').delete().eq('id', Number(btn.dataset.remove));
+    renderMitarbeiter(el);
+  }));
+
+  document.getElementById('staff-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('staff-msg');
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Lege an …';
+    try {
+      const result = await callManageUsers('create_staff', {
+        shop_id: CURRENT_SHOP.id,
+        email: document.getElementById('s-email').value.trim(),
+        display_name: document.getElementById('s-name').value.trim(),
+      });
+      msg.innerHTML = `<div class="punktum-good">Angelegt! Zugangsdaten für den Mitarbeiter:<br>E-Mail: <strong>${escapeHtml(result.email)}</strong><br>Passwort: <strong>${escapeHtml(result.password)}</strong><br>Bitte jetzt notieren – wird nicht erneut angezeigt.</div>`;
+      document.getElementById('staff-form').reset();
+      const { data: staff2 } = await punktumClient.from('staff').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+      document.getElementById('staff-rows').innerHTML = (staff2 || []).map((s) => `
+        <tr data-id="${s.id}"><td>Mitarbeiter-Konto</td><td>${fmtDate(s.created_at)}</td>
+        <td><button class="punktum-btn small secondary" data-remove="${s.id}" type="button">Entfernen</button></td></tr>
+      `).join('');
+      document.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
+        if (!confirm('Diesen Mitarbeiter wirklich entfernen?')) return;
+        await punktumClient.from('staff').delete().eq('id', Number(b.dataset.remove));
+        renderMitarbeiter(el);
+      }));
+    } catch (err) {
+      msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
+    }
+    btn.disabled = false; btn.textContent = 'Mitarbeiter anlegen';
+  });
+}
+
+/* ---------------- QR & Aufsteller ---------------- */
+async function renderQr(el) {
+  const signupLink = `${baseUrl()}signup.html?shop=${CURRENT_SHOP.id}`;
+  const qrSrc = qrUrl(signupLink, 320);
+  el.innerHTML = `
+    <h1>QR &amp; Aufsteller</h1>
+    <p class="punktum-sub">Drucke dieses Schild für den Tresen – Kund:innen scannen den Code und melden sich direkt an.</p>
+    <div class="punktum-card" style="max-width:380px;text-align:center" id="print-area">
+      <p style="color:var(--muted);text-transform:uppercase;font-size:12px;letter-spacing:.06em;margin:0 0 6px">Jetzt Stammkunde werden</p>
+      <h2 style="margin-bottom:16px">${escapeHtml(CURRENT_SHOP.name)}</h2>
+      <img src="${qrSrc}" width="240" height="240" alt="QR-Code zur Anmeldung" style="border-radius:12px" />
+      <p style="margin-top:14px">Code scannen, Karte sichern, Stempel sammeln.</p>
+    </div>
+    <button class="punktum-btn" style="max-width:200px;margin-top:16px" type="button" onclick="window.print()">Drucken</button>
+    <div class="punktum-card" style="margin-top:20px">
+      <h3 style="margin-bottom:8px">Anmeldelink</h3>
+      ${linkRow('Anmeldung', signupLink)}
+    </div>
+  `;
+  el.querySelectorAll('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = 'Kopiert!'; } catch (e) {}
+  }));
+}
+
+/* ---------------- Geschenkkarten ---------------- */
+async function renderGeschenkkarten(el) {
+  const { data: cards } = await punktumClient.from('giftcards').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+  const list = cards || [];
+
+  el.innerHTML = `
+    <h1>Geschenkkarten</h1>
+    <p class="punktum-sub">Lege Geschenkkarten mit frei wählbarem Wert an – bezahlt wird wie gewohnt im Laden, hier wird der Code eingelöst.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px" class="punktum-stats">
+      <div class="punktum-card">
+        <h3 style="margin-bottom:10px">Neue Geschenkkarte</h3>
+        <form id="gc-form">
+          <label for="gc-desc">Beschreibung</label>
+          <input type="text" id="gc-desc" placeholder="z. B. Geschenkkarte 25 €" required />
+          <label for="gc-note">Notiz (intern, optional)</label>
+          <input type="text" id="gc-note" />
+          <button class="punktum-btn" type="submit">Anlegen</button>
+        </form>
+      </div>
+      <div class="punktum-card">
+        <h3 style="margin-bottom:10px">Code einlösen</h3>
+        <form id="gc-redeem-form">
+          <label for="gc-code">Code</label>
+          <input type="text" id="gc-code" placeholder="ABCD-2345" required />
+          <button class="punktum-btn secondary" type="submit">Einlösen</button>
+        </form>
+        <div id="gc-redeem-msg"></div>
+      </div>
+    </div>
+    <div class="punktum-table-wrap">
+      <table class="punktum-table">
+        <thead><tr><th>Code</th><th>Beschreibung</th><th>Status</th><th>Angelegt</th><th></th></tr></thead>
+        <tbody>${list.map((g) => `
+          <tr data-id="${g.id}">
+            <td><code>${escapeHtml(g.code)}</code></td>
+            <td>${escapeHtml(g.description)}${g.note ? `<br><span class="punktum-hint">${escapeHtml(g.note)}</span>` : ''}</td>
+            <td>${g.redeemed_at ? `<span class="punktum-pill" style="background:rgba(179,48,76,.15);color:var(--bad)">Eingelöst</span>` : `<span class="punktum-pill" style="background:rgba(59,110,79,.15);color:var(--good)">Gültig</span>`}</td>
+            <td>${fmtDate(g.created_at)}</td>
+            <td>${!g.redeemed_at ? `<button class="punktum-btn small secondary" data-delete="${g.id}" type="button">Löschen</button>` : ''}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="5" style="color:var(--muted)">Noch keine Geschenkkarten angelegt.</td></tr>'}</tbody>
+      </table>
+    </div>
+  `;
+
+  el.querySelectorAll('[data-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+    await punktumClient.from('giftcards').delete().eq('id', Number(btn.dataset.delete));
+    renderGeschenkkarten(el);
+  }));
+
+  document.getElementById('gc-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await punktumClient.from('giftcards').insert({
+      shop_id: CURRENT_SHOP.id, code: giftcardCode(),
+      description: document.getElementById('gc-desc').value.trim(),
+      note: document.getElementById('gc-note').value.trim(),
+      created_by: CURRENT_PROFILE.id,
+    });
+    renderGeschenkkarten(el);
+  });
+
+  document.getElementById('gc-redeem-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('gc-redeem-msg');
+    const code = document.getElementById('gc-code').value.trim().toUpperCase();
+    const { data: card } = await punktumClient.from('giftcards').select('*').eq('shop_id', CURRENT_SHOP.id).eq('code', code).maybeSingle();
+    if (!card) { msg.innerHTML = '<div class="punktum-error">Code nicht gefunden.</div>'; return; }
+    if (card.redeemed_at) { msg.innerHTML = '<div class="punktum-error">Dieser Code wurde bereits eingelöst.</div>'; return; }
+    await punktumClient.from('giftcards').update({ redeemed_at: new Date().toISOString(), redeemed_by: CURRENT_PROFILE.id }).eq('id', card.id);
+    msg.innerHTML = `<div class="punktum-good">Eingelöst: ${escapeHtml(card.description)}</div>`;
+    renderGeschenkkarten(el);
+  });
+}
+
+/* ---------------- Kampagnen ---------------- */
+async function renderKampagnen(el) {
+  const { data: campaigns } = await punktumClient.from('campaigns').select('*').eq('shop_id', CURRENT_SHOP.id).order('starts_at', { ascending: false });
+  const list = campaigns || [];
+  const now = new Date();
+
+  el.innerHTML = `
+    <h1>Kampagnen</h1>
+    <p class="punktum-sub">Ein <strong>Stempel-Multiplikator</strong> zählt jeden Stempel mehrfach, ein <strong>Besuchs-Bonus</strong> schenkt Extra-Stempel ab X Besuchen im Zeitraum.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:10px">Neue Kampagne</h3>
+      <form id="camp-form">
+        <label for="c-title">Titel</label>
+        <input type="text" id="c-title" placeholder="z. B. Doppelte Stempel im Advent" required />
+        <label for="c-start">Beginnt am</label>
+        <input type="datetime-local" id="c-start" required />
+        <label for="c-end">Endet am</label>
+        <input type="datetime-local" id="c-end" required />
+        <label for="c-type">Art</label>
+        <select id="c-type">
+          <option value="multiplier">Stempel-Multiplikator</option>
+          <option value="visit_bonus">Besuchs-Bonus</option>
+        </select>
+        <div data-f="multiplier">
+          <label for="c-mult">Multiplikator</label>
+          <select id="c-mult">${[2,3,4,5,6,7,8,9,10].map((m) => `<option value="${m}">${m}-fach</option>`).join('')}</select>
+        </div>
+        <div data-f="visit_bonus" hidden>
+          <label for="c-threshold">Nötige Besuche im Zeitraum</label>
+          <input type="number" id="c-threshold" min="2" max="50" value="5" />
+          <label for="c-bonus">Bonus-Stempel bei Erreichen</label>
+          <input type="number" id="c-bonus" min="1" max="10" value="1" />
+        </div>
+        <button class="punktum-btn" type="submit">Kampagne anlegen</button>
+      </form>
+    </div>
+    <div id="camp-list">${list.length ? '' : '<p class="punktum-sub">Noch keine Kampagnen angelegt.</p>'}</div>
+  `;
+
+  const typeSelect = document.getElementById('c-type');
+  typeSelect.addEventListener('change', () => {
+    document.querySelectorAll('[data-f]').forEach((d) => { d.hidden = d.dataset.f !== typeSelect.value; });
+  });
+
+  const listEl = document.createElement('div');
+  list.forEach((c) => {
+    const isRunning = c.active && new Date(c.starts_at) <= now && new Date(c.ends_at) >= now;
+    const isPast = new Date(c.ends_at) < now;
+    const stateLabel = !c.active ? 'Pausiert' : isRunning ? 'Läuft' : isPast ? 'Beendet' : 'Geplant';
+    const row = document.createElement('div');
+    row.className = 'punktum-card';
+    row.style.marginBottom = '12px';
+    row.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div>
+          <strong>${escapeHtml(c.title)}</strong>
+          <span class="punktum-pill">${stateLabel}</span>
+          <span class="punktum-pill">${c.type === 'multiplier' ? 'Multiplikator' : 'Besuchs-Bonus'}</span>
+          <p class="punktum-hint" style="margin-top:6px">
+            ${fmtDate(c.starts_at)} – ${fmtDate(c.ends_at)} ·
+            ${c.type === 'multiplier' ? `${c.multiplier}-fach Stempel` : `+${c.bonus_stamps} Bonus ab ${c.visit_threshold} Besuchen`}
+          </p>
+        </div>
+        <div class="punktum-row-actions">
+          <button class="punktum-btn small secondary" data-toggle="${c.id}" data-active="${c.active ? 0 : 1}" type="button">${c.active ? 'Pausieren' : 'Aktivieren'}</button>
+          <button class="punktum-btn small secondary" data-delete="${c.id}" type="button">Löschen</button>
+        </div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+  document.getElementById('camp-list').appendChild(listEl);
+
+  listEl.querySelectorAll('[data-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+    await punktumClient.from('campaigns').update({ active: btn.dataset.active === '1' }).eq('id', Number(btn.dataset.toggle));
+    renderKampagnen(el);
+  }));
+  listEl.querySelectorAll('[data-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Kampagne wirklich löschen?')) return;
+    await punktumClient.from('campaigns').delete().eq('id', Number(btn.dataset.delete));
+    renderKampagnen(el);
+  }));
+
+  document.getElementById('camp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const type = typeSelect.value;
+    await punktumClient.from('campaigns').insert({
+      shop_id: CURRENT_SHOP.id,
+      title: document.getElementById('c-title').value.trim(),
+      starts_at: new Date(document.getElementById('c-start').value).toISOString(),
+      ends_at: new Date(document.getElementById('c-end').value).toISOString(),
+      type,
+      multiplier: Number(document.getElementById('c-mult').value),
+      visit_threshold: Number(document.getElementById('c-threshold').value),
+      bonus_stamps: Number(document.getElementById('c-bonus').value),
+      active: true,
+    });
+    renderKampagnen(el);
+  });
+}
+
+/* ---------------- Angebote ---------------- */
+async function renderAngebote(el) {
+  const { data: offers } = await punktumClient.from('offers').select('*').eq('shop_id', CURRENT_SHOP.id).order('created_at', { ascending: false });
+  const list = offers || [];
+  const counts = {};
+  for (const o of list) {
+    const { count } = await punktumClient.from('offer_interests').select('id', { count: 'exact', head: true }).eq('offer_id', o.id);
+    counts[o.id] = count || 0;
+  }
+
+  el.innerHTML = `
+    <h1>Angebote</h1>
+    <p class="punktum-sub">Zeitlich begrenzte Angebote, Zielmengen-Deals oder Preisvorschläge/Versteigerungen – sichtbar auf deiner Visitenkarte.</p>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:10px">Neues Angebot</h3>
+      <form id="offer-form">
+        <label for="o-title">Titel</label>
+        <input type="text" id="o-title" required />
+        <label for="o-desc">Beschreibung (optional)</label>
+        <textarea id="o-desc" rows="2"></textarea>
+        <label for="o-price">Preis (Anzeigetext, optional)</label>
+        <input type="text" id="o-price" placeholder="z. B. 19,90 €" />
+        <label for="o-type">Angebotstyp</label>
+        <select id="o-type">
+          <option value="countdown">Countdown – läuft bis zu einem Zeitpunkt</option>
+          <option value="goal">Zielmenge – gilt ab X Interessenten</option>
+          <option value="bid">Preisvorschlag / Versteigerung</option>
+        </select>
+        <div data-f="countdown">
+          <label for="o-ends">Endet am</label>
+          <input type="datetime-local" id="o-ends" />
+        </div>
+        <div data-f="goal" hidden>
+          <label for="o-goal">Nötige Anzahl Interessenten</label>
+          <input type="number" id="o-goal" min="1" value="10" />
+          <div class="punktum-check"><input type="checkbox" id="o-hardcap" /><label for="o-hardcap" style="margin:0;font-weight:400">Anmeldung stoppen, sobald Ziel erreicht</label></div>
+        </div>
+        <div data-f="bid" hidden>
+          <label for="o-bidmode">Modus</label>
+          <select id="o-bidmode">
+            <option value="offer">Freier Vorschlag</option>
+            <option value="auction">Versteigerung (aufsteigend)</option>
+            <option value="dutch">Rückwärtsversteigerung</option>
+          </select>
+          <label for="o-start-price">Startpreis / Richtpreis</label>
+          <input type="text" inputmode="decimal" id="o-start-price" placeholder="z. B. 15,00" />
+          <div data-bidf="dutch" hidden>
+            <label for="o-min-price">Minimalpreis</label>
+            <input type="text" inputmode="decimal" id="o-min-price" placeholder="z. B. 10,00" />
+          </div>
+          <div data-bidf="auction-or-dutch" hidden>
+            <label for="o-bid-ends">Gebotsende / Minimalpreis erreicht am</label>
+            <input type="datetime-local" id="o-bid-ends" />
+          </div>
+        </div>
+        <button class="punktum-btn" type="submit">Veröffentlichen</button>
+      </form>
+    </div>
+    <div id="offer-list">${list.length ? '' : '<p class="punktum-sub">Noch keine Angebote angelegt.</p>'}</div>
+  `;
+
+  const typeSelect = document.getElementById('o-type');
+  const bidModeSelect = document.getElementById('o-bidmode');
+  function syncFields() {
+    document.querySelectorAll('[data-f]').forEach((d) => { d.hidden = d.dataset.f !== typeSelect.value; });
+    const bm = bidModeSelect.value;
+    document.querySelector('[data-bidf="dutch"]').hidden = bm !== 'dutch';
+    document.querySelector('[data-bidf="auction-or-dutch"]').hidden = bm === 'offer';
+  }
+  typeSelect.addEventListener('change', syncFields);
+  bidModeSelect.addEventListener('change', syncFields);
+  syncFields();
+
+  const listEl = document.createElement('div');
+  list.forEach((o) => {
+    const count = counts[o.id] || 0;
+    const typeLabel = o.type === 'countdown' ? 'Countdown' : o.type === 'goal' ? 'Zielmenge' : ({ offer: 'Preisvorschlag', auction: 'Versteigerung', dutch: 'Rückwärtsversteigerung' }[o.bid_mode] || 'Gebot');
+    const row = document.createElement('div');
+    row.className = 'punktum-card';
+    row.style.marginBottom = '12px';
+    row.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div>
+          <strong>${escapeHtml(o.title)}</strong>
+          <span class="punktum-pill">${o.active ? 'Aktiv' : 'Pausiert'}</span>
+          <span class="punktum-pill">${typeLabel}</span>
+          <p class="punktum-hint" style="margin-top:6px">
+            ${o.type === 'countdown' && o.ends_at ? `bis ${fmtDateTime(o.ends_at)}` : ''}
+            ${o.type === 'goal' ? `${count} von ${o.goal_quantity} Interessenten` : ''}
+            ${o.type === 'bid' ? `${count} Gebote/Vorschläge` : ''}
+          </p>
+        </div>
+        <div class="punktum-row-actions">
+          <button class="punktum-btn small secondary" data-interests="${o.id}" type="button">Interessenten (${count})</button>
+          <button class="punktum-btn small secondary" data-toggle="${o.id}" data-active="${o.active ? 0 : 1}" type="button">${o.active ? 'Pausieren' : 'Aktivieren'}</button>
+          <button class="punktum-btn small secondary" data-delete="${o.id}" type="button">Löschen</button>
+        </div>
+      </div>
+      <div class="punktum-interests" data-interests-panel="${o.id}" hidden></div>
+    `;
+    listEl.appendChild(row);
+  });
+  document.getElementById('offer-list').appendChild(listEl);
+
+  listEl.querySelectorAll('[data-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+    await punktumClient.from('offers').update({ active: btn.dataset.active === '1' }).eq('id', Number(btn.dataset.toggle));
+    renderAngebote(el);
+  }));
+  listEl.querySelectorAll('[data-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Angebot inkl. aller Interessenten wirklich löschen?')) return;
+    await punktumClient.from('offers').delete().eq('id', Number(btn.dataset.delete));
+    renderAngebote(el);
+  }));
+  listEl.querySelectorAll('[data-interests]').forEach((btn) => btn.addEventListener('click', async () => {
+    const id = Number(btn.dataset.interests);
+    const panel = listEl.querySelector(`[data-interests-panel="${id}"]`);
+    if (!panel.hidden) { panel.hidden = true; return; }
+    const { data: interests } = await punktumClient.from('offer_interests').select('*').eq('offer_id', id).order('price', { ascending: false });
+    const offer = list.find((o) => o.id === id);
+    panel.hidden = false;
+    panel.innerHTML = `<div class="punktum-table-wrap" style="margin-top:10px"><table class="punktum-table">
+      <thead><tr><th>Name</th><th>E-Mail</th>${offer.type === 'bid' ? '<th>Preis</th><th>Status</th>' : ''}<th>Datum</th>${offer.type === 'bid' && offer.bid_mode === 'offer' ? '<th></th>' : ''}</tr></thead>
+      <tbody>${(interests || []).map((row) => `
+        <tr data-row="${row.id}">
+          <td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td>
+          ${offer.type === 'bid' ? `<td>${fmtMoney(row.price)} €</td><td>${row.id === offer.winner_interest_id ? '<span class="punktum-pill">Gewinner</span>' : row.accepted ? '<span class="punktum-pill">Angenommen</span>' : ''}</td>` : ''}
+          <td>${fmtDateTime(row.created_at)}</td>
+          ${offer.type === 'bid' && offer.bid_mode === 'offer' ? `<td>${!row.accepted ? `<button class="punktum-btn small secondary" data-accept="${row.id}" type="button">Annehmen</button>` : ''}</td>` : ''}
+        </tr>
+      `).join('') || `<tr><td colspan="5" style="color:var(--muted)">Noch niemand eingetragen.</td></tr>`}</tbody>
+    </table></div>`;
+    panel.querySelectorAll('[data-accept]').forEach((b) => b.addEventListener('click', async () => {
+      await punktumClient.from('offer_interests').update({ accepted: true }).eq('id', Number(b.dataset.accept));
+      btn.click(); btn.click();
+    }));
+  }));
+
+  document.getElementById('offer-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const type = typeSelect.value;
+    const payload = {
+      shop_id: CURRENT_SHOP.id,
+      type,
+      title: document.getElementById('o-title').value.trim(),
+      description: document.getElementById('o-desc').value.trim(),
+      price: document.getElementById('o-price').value.trim(),
+      active: true,
+    };
+    if (type === 'countdown') {
+      const v = document.getElementById('o-ends').value;
+      payload.ends_at = v ? new Date(v).toISOString() : null;
+    } else if (type === 'goal') {
+      payload.goal_quantity = Number(document.getElementById('o-goal').value) || 10;
+      payload.hard_cap = document.getElementById('o-hardcap').checked;
+    } else if (type === 'bid') {
+      payload.bid_mode = bidModeSelect.value;
+      payload.start_price = parseFloat((document.getElementById('o-start-price').value || '0').replace(',', '.')) || 0;
+      if (payload.bid_mode === 'dutch') {
+        payload.min_price = parseFloat((document.getElementById('o-min-price').value || '0').replace(',', '.')) || 0;
+      }
+      if (payload.bid_mode !== 'offer') {
+        const v = document.getElementById('o-bid-ends').value;
+        payload.ends_at = v ? new Date(v).toISOString() : null;
+      }
+    }
+    await punktumClient.from('offers').insert(payload);
+    renderAngebote(el);
+  });
+}
+
+/* ---------------- Segmente ---------------- */
+async function renderSegmente(el) {
+  const shopId = CURRENT_SHOP.id;
+  const nowIso = new Date().toISOString();
+  const d30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  const d60 = new Date(Date.now() - 60 * 86400000).toISOString();
+
+  const [{ count: countAll }, { count: countNew }, { count: countLoyal }, { count: countInactive }] = await Promise.all([
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId).gte('created_at', d30),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId).gt('rewards_redeemed', 0),
+    punktumClient.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId)
+      .or(`and(last_visit.lt.${d60}),and(last_visit.is.null,created_at.lt.${d60})`),
+  ]);
+
+  const { data: tags } = await punktumClient.from('tags').select('*').eq('shop_id', shopId).order('name');
+  const { data: sends } = await punktumClient.from('segment_sends').select('*').eq('shop_id', shopId).order('created_at', { ascending: false }).limit(10);
+
+  el.innerHTML = `
+    <h1>Segmente</h1>
+    <p class="punktum-sub">Automatische Segmente ergeben sich aus dem Kundenverhalten, eigene Tags kannst du frei vergeben.</p>
+    <div class="punktum-stats">
+      <div class="punktum-stat"><div class="label">Alle Kunden</div><div class="value">${countAll || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Neu (30 Tage)</div><div class="value">${countNew || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Stammkunden</div><div class="value">${countLoyal || 0}</div></div>
+      <div class="punktum-stat"><div class="label">Inaktiv (60+ Tage)</div><div class="value">${countInactive || 0}</div></div>
+    </div>
+    <div class="punktum-card" style="margin-bottom:20px">
+      <h3 style="margin-bottom:6px">Eigene Tags</h3>
+      <div id="tag-list" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+        ${(tags || []).map((t) => `<span class="punktum-pill" data-tag="${t.id}">${escapeHtml(t.name)} <button type="button" data-remove-tag="${t.id}" style="border:none;background:none;cursor:pointer;color:inherit;font-weight:700">×</button></span>`).join('') || '<span class="punktum-sub">Noch keine Tags.</span>'}
+      </div>
+      <form id="tag-form" style="display:flex;gap:8px;align-items:flex-end">
+        <div style="flex:1"><label for="tag-name" style="margin-top:0">Neuer Tag</label><input type="text" id="tag-name" placeholder="z. B. VIP" required /></div>
+        <button class="punktum-btn small" type="submit" style="margin-top:0">Anlegen</button>
+      </form>
+    </div>
+    <div class="punktum-card">
+      <h3 style="margin-bottom:6px">Hinweis zur Rundmail</h3>
+      <p class="punktum-sub" style="margin-top:0">Der tatsächliche Mailversand ist in dieser ersten Webapp-Version noch nicht angebunden (dafür wird ein E-Mail-Dienst benötigt). Verschickte Rundmails werden unten protokolliert, sobald diese Funktion angebunden ist.</p>
+      ${sends && sends.length ? `<div class="punktum-table-wrap"><table class="punktum-table"><thead><tr><th>Segment</th><th>Betreff</th><th>Empfänger</th><th>Datum</th></tr></thead><tbody>${sends.map((s) => `<tr><td>${escapeHtml(s.segment_label)}</td><td>${escapeHtml(s.subject)}</td><td>${s.recipient_count}</td><td>${fmtDate(s.created_at)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    </div>
+  `;
+
+  document.getElementById('tag-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await punktumClient.from('tags').insert({ shop_id: shopId, name: document.getElementById('tag-name').value.trim() });
+    renderSegmente(el);
+  });
+  document.querySelectorAll('[data-remove-tag]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Tag wirklich löschen? Er wird dadurch von allen Kunden entfernt.')) return;
+    await punktumClient.from('tags').delete().eq('id', Number(btn.dataset.removeTag));
+    renderSegmente(el);
+  }));
+}
+
+/* ---------------- Automatisierungen ---------------- */
+async function renderAutomatisierungen(el) {
+  const s = CURRENT_SHOP;
+  el.innerHTML = `
+    <h1>Automatisierungen</h1>
+    <p class="punktum-sub">Diese Regeln bestimmen, wann automatisch Bonus-Stempel vergeben werden. Die eigentliche Ausführung läuft serverseitig und ist in dieser ersten Version als Grundlage angelegt.</p>
+    <div class="punktum-card">
+      <form id="auto-form">
+        ${autoRow('inactive', 'Inaktive Kunden erinnern', s.automation_inactive_enabled, [
+          ['automation_inactive_days', 'Tage ohne Besuch', s.automation_inactive_days],
+        ])}
+        ${autoRow('almost', 'Fast geschafft', s.automation_almost_enabled, [
+          ['automation_almost_stamps', 'Fehlende Stempel für Erinnerung', s.automation_almost_stamps],
+        ])}
+        ${autoRow('birthday', 'Geburtstags-Bonus', s.automation_birthday_enabled, [
+          ['automation_birthday_stamps', 'Bonus-Stempel', s.automation_birthday_stamps],
+        ])}
+        ${autoRow('referral', 'Empfehlungs-Bonus', s.automation_referral_enabled, [
+          ['automation_referral_stamps', 'Bonus-Stempel', s.automation_referral_stamps],
+        ])}
+        <button class="punktum-btn" type="submit">Speichern</button>
+      </form>
+      <div id="auto-msg"></div>
+    </div>
+  `;
+
+  document.getElementById('auto-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+      automation_inactive_enabled: document.getElementById('auto-inactive-enabled').checked,
+      automation_inactive_days: Number(document.getElementById('automation_inactive_days').value) || 30,
+      automation_almost_enabled: document.getElementById('auto-almost-enabled').checked,
+      automation_almost_stamps: Number(document.getElementById('automation_almost_stamps').value) || 1,
+      automation_birthday_enabled: document.getElementById('auto-birthday-enabled').checked,
+      automation_birthday_stamps: Number(document.getElementById('automation_birthday_stamps').value) || 1,
+      automation_referral_enabled: document.getElementById('auto-referral-enabled').checked,
+      automation_referral_stamps: Number(document.getElementById('automation_referral_stamps').value) || 1,
+    };
+    const { error } = await punktumClient.from('shops').update(payload).eq('id', s.id);
+    const msg = document.getElementById('auto-msg');
+    if (error) { msg.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+    Object.assign(CURRENT_SHOP, payload);
+    msg.innerHTML = '<div class="punktum-good">Gespeichert.</div>';
+  });
+}
+
+function autoRow(key, label, enabled, fields) {
+  return `
+    <div style="padding:14px 0;border-top:1px solid var(--border)">
+      <div class="punktum-check" style="margin-top:0">
+        <input type="checkbox" id="auto-${key}-enabled" ${enabled ? 'checked' : ''} />
+        <label for="auto-${key}-enabled" style="margin:0;font-weight:600;color:var(--fg)">${label}</label>
+      </div>
+      ${fields.map(([id, flabel, value]) => `<label for="${id}">${flabel}</label><input type="number" id="${id}" min="1" value="${value}" style="max-width:140px" />`).join('')}
+    </div>
+  `;
+}
+
+boot();
+</script>
+</body>
+</html>
