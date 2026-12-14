@@ -290,7 +290,24 @@ async function renderBranding(el) {
     <h1>Branding &amp; Vorlagen</h1>
     <p class="punktum-sub">Plattformweite Voreinstellungen. ${!IS_SUPER ? '<span class="punktum-pill">Nur Ansicht (Support)</span>' : ''}</p>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;max-width:900px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;align-items:start;max-width:1200px">
+      <div class="punktum-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <h3 style="margin:0">Foto-Karten-Design</h3>
+          <label class="punktum-switch">
+            <input type="checkbox" id="pc-enabled" ${s.photo_card_enabled !== false ? 'checked' : ''} ${!IS_SUPER ? 'disabled' : ''} />
+            <span></span>
+          </label>
+        </div>
+        <p class="punktum-hint" style="text-align:left;margin-top:8px">Wenn aktiv, können Ladenbesitzer:innen bei „Karte gestalten" statt der einfachen Stempelkarte eine Foto-Karte mit eigenem Hintergrundbild und Stempel-Icon wählen. Wird hier deaktiviert, sehen Kund:innen plattformweit übergangsweise wieder die einfache Karte – die Einstellungen der Läden bleiben dabei erhalten und gelten bei erneuter Aktivierung sofort wieder.</p>
+        ${IS_SUPER ? `
+        <form id="pc-form" style="margin-top:10px">
+          <button class="punktum-btn" type="submit">Speichern</button>
+        </form>
+        <div id="pc-msg"></div>
+        ` : ''}
+      </div>
+
       <div class="punktum-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <h3 style="margin:0">Standard-Vorlage für neue Läden</h3>
@@ -338,6 +355,19 @@ async function renderBranding(el) {
   `;
 
   if (!IS_SUPER) return;
+
+  document.getElementById('pc-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('pc-msg');
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Speichere …';
+    const { error: updErr } = await punktumClient.from('platform_settings').update({
+      photo_card_enabled: document.getElementById('pc-enabled').checked,
+      updated_at: new Date().toISOString(),
+    }).eq('id', 1);
+    msg.innerHTML = updErr ? `<div class="punktum-error">${escapeHtml(updErr.message)}</div>` : '<div class="punktum-good">Gespeichert.</div>';
+    btn.disabled = false; btn.textContent = 'Speichern';
+  });
 
   document.getElementById('tpl-form').addEventListener('submit', async (e) => {
     e.preventDefault();

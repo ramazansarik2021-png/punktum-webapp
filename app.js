@@ -46,6 +46,53 @@ function designPresets() {
   return presets;
 }
 
+/* ---- Foto-Karten-Design (Stempelkarte mit Hintergrundbild) ---- */
+const PHOTO_CARD_THEMES = [
+  { name: 'Barbershop', image: 'https://images.unsplash.com/photo-1672642150228-3fcd5826ec26?auto=format&fit=crop&w=1000&q=70', color: '#2B241C', icon: '✂️' },
+  { name: 'Pizzeria', image: 'https://images.unsplash.com/photo-1762631176795-d500f0472051?auto=format&fit=crop&w=1000&q=70', color: '#BF5B3F', icon: '🍕' },
+  { name: 'Café & Rösterei', image: 'https://images.unsplash.com/photo-1741993677058-5226a486347a?auto=format&fit=crop&w=1000&q=70', color: '#5B3A21', icon: '☕' },
+  { name: 'Burger', image: 'https://images.unsplash.com/photo-1626111740066-e595bce778f0?auto=format&fit=crop&w=1000&q=70', color: '#8A2E1D', icon: '🍔' },
+  { name: 'Bäckerei', image: 'https://images.unsplash.com/photo-1549438247-223f2db1dd29?auto=format&fit=crop&w=1000&q=70', color: '#A9772E', icon: '🥐' },
+  { name: 'Blumenladen', image: 'https://images.unsplash.com/photo-1575081838238-d06e716afa28?auto=format&fit=crop&w=1000&q=70', color: '#A13D63', icon: '💐' },
+  { name: 'Nagelstudio', image: 'https://images.unsplash.com/photo-1457972729786-0411a3b2b626?auto=format&fit=crop&w=1000&q=70', color: '#9B7EDE', icon: '💅' },
+  { name: 'Autopflege', image: 'https://images.unsplash.com/photo-1652454420939-c4a80fe071c5?auto=format&fit=crop&w=1000&q=70', color: '#1C6E8C', icon: '🚗' },
+  { name: 'Yoga & Fitness', image: 'https://images.unsplash.com/photo-1694678505383-676d78ea3b96?auto=format&fit=crop&w=1000&q=70', color: '#3B6E4F', icon: '🧘' },
+  { name: 'Bar & Cocktails', image: 'https://images.unsplash.com/photo-1764111585854-e447928a6eeb?auto=format&fit=crop&w=1000&q=70', color: '#3A3F44', icon: '🍹' },
+];
+
+const STAMP_ICON_CHOICES = ['⭐', '✂️', '🍕', '☕', '🍔', '🥐', '💐', '💅', '🚗', '🧘', '🍹', '❤️', '🎉', '🍰', '🐾', '📍'];
+
+function renderPhotoCardHtml(c) {
+  const required = c.stamps_required;
+  const stamps = Math.min(c.stamps, required);
+  const complete = c.stamps >= required;
+  const icon = c.card_stamp_icon || '⭐';
+  const bg = c.card_bg_image || PHOTO_CARD_THEMES[0].image;
+
+  let grid = '';
+  for (let i = 0; i < required; i++) {
+    const filled = i < stamps;
+    grid += `<span class="punktum-pc-stamp${filled ? ' is-filled' : ''}">${escapeHtml(icon)}</span>`;
+  }
+
+  return `
+    <div class="punktum-pc-card" style="--pc-bg:url('${encodeURI(bg)}');--pc-accent:${escapeHtml(c.color || '#B5730E')}">
+      <div class="punktum-pc-header">
+        <div class="punktum-pc-shop">${escapeHtml(c.shop_name)}</div>
+        <div class="punktum-pc-name-wrap"><div class="punktum-pc-label">Name</div><div class="punktum-pc-name">${escapeHtml(c.name)}</div></div>
+      </div>
+      <div class="punktum-pc-photo">
+        <div class="punktum-pc-stampgrid">${grid}</div>
+      </div>
+      <div class="punktum-pc-footer">
+        <div><div class="punktum-pc-label">Belohnung</div><div class="punktum-pc-value">${escapeHtml(c.reward_text || 'Prämie')}</div></div>
+        <div><div class="punktum-pc-label">Powered by</div><div class="punktum-pc-value">Punktum</div></div>
+        <div><div class="punktum-pc-label">Fortschritt</div><div class="punktum-pc-value">${complete ? 'Fertig!' : `${stamps} von ${required}`}</div></div>
+      </div>
+    </div>
+  `;
+}
+
 const VCARD_LAYOUTS = { classic: 'Klassisch', banner: 'Banner', minimal: 'Minimal', framed: 'Akzent-Rahmen', dark: 'Dunkel' };
 const VCARD_COLORS = [
   ['Karamell', '#B5730E'], ['Ozeanblau', '#1C6E8C'], ['Beerenrot', '#A13D63'], ['Waldgrün', '#3B6E4F'],

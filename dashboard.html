@@ -246,44 +246,94 @@ async function renderSchnellstempel(el) {
 /* ---------------- Karte gestalten ---------------- */
 async function renderKarte(el) {
   const shop = CURRENT_SHOP;
+  const { data: ps } = await punktumClient.from('platform_settings').select('photo_card_enabled').eq('id', 1).maybeSingle();
+  const photoEnabled = !ps || ps.photo_card_enabled !== false;
+  const isPhoto = shop.card_layout === 'photo';
+  const matchingTheme = PHOTO_CARD_THEMES.find((t) => t.image === shop.card_bg_image);
+
   el.innerHTML = `
     <h1>Karte gestalten</h1>
     <p class="punktum-sub">Logo, Farbe und Prämie – so sieht die Stempelkarte deiner Kunden aus.</p>
     <div class="punktum-card" style="margin-bottom:20px">
-      <h3 style="margin-bottom:6px">Design-Vorlagen</h3>
+      <h3 style="margin-bottom:6px">Design-Vorlagen (einfache Karte)</h3>
       <p class="punktum-sub" style="margin-top:0">Auswählen übernimmt Farbe &amp; Stempel-Form direkt unten.</p>
       <div class="punktum-preset-grid" id="preset-grid"></div>
     </div>
     <div class="punktum-card">
       <form id="card-form">
+        <label for="layout">Kartenlayout</label>
+        <select id="layout" ${!photoEnabled ? 'disabled' : ''}>
+          <option value="simple" ${!isPhoto ? 'selected' : ''}>Einfach</option>
+          <option value="photo" ${isPhoto ? 'selected' : ''}>Foto-Karte (Hintergrundbild + Icon-Stempel)</option>
+        </select>
+        ${!photoEnabled ? `<p class="punktum-hint" style="text-align:left;margin-top:6px">Die Foto-Karte wurde vom Super-Admin plattformweit deaktiviert.${isPhoto ? ' Deine Kund:innen sehen deshalb aktuell übergangsweise die einfache Karte – sobald sie wieder aktiviert wird, gilt automatisch wieder deine Foto-Karte.' : ''}</p>` : ''}
+
         <label for="color">Akzentfarbe</label>
         <input type="color" id="color" value="${shop.color}" />
-        <label for="shape">Stempel-Form</label>
-        <select id="shape">${Object.keys(STAMP_SHAPES).map((s) => `<option value="${s}" ${s === shop.stamp_shape ? 'selected' : ''}>${STAMP_SHAPES[s]}</option>`).join('')}</select>
+
+        <div id="shape-field">
+          <label for="shape">Stempel-Form</label>
+          <select id="shape">${Object.keys(STAMP_SHAPES).map((s) => `<option value="${s}" ${s === shop.stamp_shape ? 'selected' : ''}>${STAMP_SHAPES[s]}</option>`).join('')}</select>
+        </div>
+
         <label for="required">Stempel bis zur Prämie</label>
         <input type="number" id="required" min="1" max="30" value="${shop.stamps_required}" />
         <label for="reward">Prämientext</label>
         <input type="text" id="reward" value="${escapeHtml(shop.reward_text)}" placeholder="z. B. 1 Kaffee gratis" />
+
+        <div id="photo-fields" style="display:${isPhoto ? 'block' : 'none'}">
+          <h3 style="margin:18px 0 2px">Foto-Karte: Thema wählen</h3>
+          <p class="punktum-sub" style="margin-top:0">Oder weiter unten eine eigene Bild-URL eintragen.</p>
+          <div class="punktum-preset-grid" id="theme-grid"></div>
+          <label for="bg-url">Eigenes Hintergrundbild (Bild-URL, optional)</label>
+          <input type="text" id="bg-url" value="${escapeHtml(matchingTheme ? '' : (shop.card_bg_image || ''))}" placeholder="https://… (überschreibt das Thema oben)" />
+          <label for="stamp-icon">Stempel-Icon</label>
+          <div class="punktum-preset-grid" id="icon-grid" style="grid-template-columns:repeat(auto-fill,minmax(48px,1fr))"></div>
+          <input type="text" id="stamp-icon-text" value="${escapeHtml(shop.card_stamp_icon || '⭐')}" maxlength="4" style="max-width:110px;margin-top:8px" />
+        </div>
+
         <button class="punktum-btn" type="submit">Speichern</button>
       </form>
       <div id="msg"></div>
-      <h3 style="margin:22px 0 4px">Vorschau</h3>
-      <div class="punktum-stampgrid" id="preview-grid" style="justify-content:flex-start"></div>
+      <h3 style="margin:22px 0 10px">Vorschau</h3>
+      <div id="preview-area" style="max-width:360px"></div>
     </div>
   `;
 
   const colorInput = document.getElementById('color');
   const shapeInput = document.getElementById('shape');
   const requiredInput = document.getElementById('required');
+  const rewardInput = document.getElementById('reward');
+  const layoutInput = document.getElementById('layout');
+  const bgUrlInput = document.getElementById('bg-url');
+  const stampIconInput = document.getElementById('stamp-icon-text');
+  const shapeField = document.getElementById('shape-field');
+  const photoFields = document.getElementById('photo-fields');
+
+  let selectedThemeImage = matchingTheme ? matchingTheme.image : PHOTO_CARD_THEMES[0].image;
 
   function updatePreview() {
     document.documentElement.style.setProperty('--accent', colorInput.value);
     const n = Math.max(1, Number(requiredInput.value) || 1);
-    document.getElementById('preview-grid').innerHTML = renderStampGrid(n, Math.min(3, n), shapeInput.value);
+    const previewArea = document.getElementById('preview-area');
+    if (layoutInput.value === 'photo') {
+      shapeField.style.display = 'none';
+      photoFields.style.display = 'block';
+      const bg = bgUrlInput.value.trim() || selectedThemeImage;
+      previewArea.innerHTML = renderPhotoCardHtml({
+        shop_name: shop.name, name: 'Max Mustermann',
+        stamps: Math.min(3, n), stamps_required: n,
+        reward_text: rewardInput.value.trim(), color: colorInput.value,
+        card_stamp_icon: stampIconInput.value.trim() || '⭐', card_bg_image: bg,
+      });
+    } else {
+      shapeField.style.display = 'block';
+      photoFields.style.display = 'none';
+      previewArea.innerHTML = `<div class="punktum-stampgrid" style="justify-content:flex-start">${renderStampGrid(n, Math.min(3, n), shapeInput.value)}</div>`;
+    }
   }
-  colorInput.addEventListener('input', updatePreview);
-  shapeInput.addEventListener('change', updatePreview);
-  requiredInput.addEventListener('input', updatePreview);
+  [colorInput, requiredInput, rewardInput, bgUrlInput, stampIconInput].forEach((i) => i.addEventListener('input', updatePreview));
+  [shapeInput, layoutInput].forEach((i) => i.addEventListener('change', updatePreview));
   updatePreview();
 
   const grid = document.getElementById('preset-grid');
@@ -301,17 +351,54 @@ async function renderKarte(el) {
     });
   });
 
+  const themeGrid = document.getElementById('theme-grid');
+  themeGrid.innerHTML = PHOTO_CARD_THEMES.map((t, i) => `
+    <button type="button" class="punktum-preset-tile${t.image === selectedThemeImage ? ' active' : ''}" data-theme-index="${i}">
+      <span class="punktum-preset-swatch" style="background:${t.color}">${t.icon}</span>
+      <span class="punktum-preset-name">${escapeHtml(t.name)}</span>
+    </button>
+  `).join('');
+  themeGrid.querySelectorAll('.punktum-preset-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      const theme = PHOTO_CARD_THEMES[Number(tile.dataset.themeIndex)];
+      selectedThemeImage = theme.image;
+      bgUrlInput.value = '';
+      colorInput.value = theme.color;
+      stampIconInput.value = theme.icon;
+      themeGrid.querySelectorAll('.punktum-preset-tile').forEach((t) => t.classList.remove('active'));
+      tile.classList.add('active');
+      updatePreview();
+    });
+  });
+
+  const iconGrid = document.getElementById('icon-grid');
+  iconGrid.innerHTML = STAMP_ICON_CHOICES.map((icon) => `
+    <button type="button" class="punktum-preset-tile" data-icon="${icon}" style="padding:8px">
+      <span class="punktum-preset-swatch" style="background:var(--surface-2);color:var(--fg);font-size:18px">${icon}</span>
+    </button>
+  `).join('');
+  iconGrid.querySelectorAll('.punktum-preset-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      stampIconInput.value = tile.dataset.icon;
+      updatePreview();
+    });
+  });
+
   document.getElementById('card-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = document.getElementById('msg');
-    const { error } = await punktumClient.from('shops').update({
+    const payload = {
       color: colorInput.value,
       stamp_shape: shapeInput.value,
       stamps_required: Number(requiredInput.value) || 8,
-      reward_text: document.getElementById('reward').value.trim(),
-    }).eq('id', shop.id);
+      reward_text: rewardInput.value.trim(),
+      card_layout: layoutInput.value,
+      card_bg_image: bgUrlInput.value.trim() || selectedThemeImage,
+      card_stamp_icon: stampIconInput.value.trim() || '⭐',
+    };
+    const { error } = await punktumClient.from('shops').update(payload).eq('id', shop.id);
     if (error) { msg.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
-    Object.assign(CURRENT_SHOP, { color: colorInput.value, stamp_shape: shapeInput.value, stamps_required: Number(requiredInput.value), reward_text: document.getElementById('reward').value.trim() });
+    Object.assign(CURRENT_SHOP, payload);
     msg.innerHTML = `<div class="punktum-good">Gespeichert.</div>`;
   });
 }

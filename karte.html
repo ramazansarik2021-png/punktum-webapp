@@ -38,11 +38,24 @@ async function init() {
   const qrSrc = qrUrl(window.location.href, 220);
 
   const { data: message } = await punktumClient.rpc('punktum_get_active_message', { p_shop_id: c.shop_id }).maybeSingle();
+  const messageHtml = message ? `<div class="punktum-good" style="text-align:left"><strong>${escapeHtml(message.title)}</strong><br>${escapeHtml(message.body)}</div>` : '';
+
+  if (c.card_layout === 'photo' && c.photo_card_enabled) {
+    card.className = '';
+    card.removeAttribute('style');
+    card.innerHTML = `
+      ${messageHtml}
+      ${renderPhotoCardHtml(c)}
+      <div class="punktum-pc-qr"><img src="${qrSrc}" width="160" height="160" alt="QR-Code dieser Stempelkarte" /></div>
+      <p class="punktum-hint">Zeig diesen QR-Code oder diese Seite an der Kasse, um einen Stempel zu bekommen.</p>
+    `;
+    return;
+  }
 
   card.innerHTML = `
     <h1>${escapeHtml(c.shop_name)}</h1>
     <p class="punktum-sub" style="margin-top:-6px">Hallo ${escapeHtml(c.name)}!</p>
-    ${message ? `<div class="punktum-good" style="text-align:left"><strong>${escapeHtml(message.title)}</strong><br>${escapeHtml(message.body)}</div>` : ''}
+    ${messageHtml}
     ${complete
       ? `<div class="punktum-good">🎉 Geschafft! ${escapeHtml(c.reward_text || 'Deine Prämie ist bereit.')}</div>`
       : `<p>Noch ${required - stamps} Stempel bis: ${escapeHtml(c.reward_text || 'deine Prämie')}</p>`}
