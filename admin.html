@@ -16,6 +16,7 @@
     <a class="punktum-nav-link" data-view="laeden" href="#laeden">Läden</a>
     <a class="punktum-nav-link" data-view="aktivitaet" href="#aktivitaet">Aktivität</a>
     <a class="punktum-nav-link" data-view="admin-konten" href="#admin-konten">Admin-Konten</a>
+    <a class="punktum-nav-link" data-view="branding" href="#branding">Branding</a>
     <a class="punktum-nav-link" data-view="einstellungen" href="#einstellungen">Einstellungen</a>
     <div class="punktum-side-footer">
       <div id="admin-name-label" style="font-weight:600;color:var(--fg)"></div>
@@ -73,7 +74,7 @@ function setActiveNav(view) {
 
 function route() {
   const view = (window.location.hash || '#uebersicht').slice(1);
-  if (view === 'einstellungen' || view === 'aktivitaet' || view === 'admin-konten') {
+  if (['einstellungen', 'aktivitaet', 'admin-konten', 'branding'].includes(view)) {
     setActiveNav(view);
   } else {
     setActiveNav(view === 'laeden' || SELECTED_SHOP_ID ? 'laeden' : 'uebersicht');
@@ -83,6 +84,7 @@ function route() {
   if (view === 'laeden') return renderLaeden(el);
   if (view === 'aktivitaet') return renderAktivitaet(el);
   if (view === 'admin-konten') return renderAdminKonten(el);
+  if (view === 'branding') return renderBranding(el);
   if (view === 'einstellungen') return renderEinstellungen(el);
   return renderUebersicht(el);
 }
@@ -275,6 +277,99 @@ async function renderAdminKonten(el) {
       btn.disabled = false;
     }
   }));
+}
+
+/* ---------------- Branding & Vorlagen ---------------- */
+const BRANDING_SHAPE_LABELS = { circle: 'Kreis', square: 'Quadrat', diamond: 'Raute', star: 'Stern', heart: 'Herz' };
+
+async function renderBranding(el) {
+  const { data: s, error } = await punktumClient.from('platform_settings').select('*').eq('id', 1).maybeSingle();
+  if (error || !s) { el.innerHTML = `<div class="punktum-error">${escapeHtml((error && error.message) || 'Einstellungen nicht gefunden.')}</div>`; return; }
+
+  el.innerHTML = `
+    <h1>Branding &amp; Vorlagen</h1>
+    <p class="punktum-sub">Plattformweite Voreinstellungen. ${!IS_SUPER ? '<span class="punktum-pill">Nur Ansicht (Support)</span>' : ''}</p>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;max-width:900px">
+      <div class="punktum-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <h3 style="margin:0">Standard-Vorlage für neue Läden</h3>
+          <label class="punktum-switch">
+            <input type="checkbox" id="tpl-enabled" ${s.default_template_enabled ? 'checked' : ''} ${!IS_SUPER ? 'disabled' : ''} />
+            <span></span>
+          </label>
+        </div>
+        <p class="punktum-hint" style="text-align:left;margin-top:8px">Wenn aktiv, bekommt jeder neu angelegte Laden automatisch diese Werte statt der eingebauten Standardwerte. Kann jederzeit wieder ausgeschaltet werden.</p>
+        <form id="tpl-form" style="margin-top:10px">
+          <label for="tpl-logo">Logo-URL</label>
+          <input type="text" id="tpl-logo" value="${escapeHtml(s.default_logo_url || '')}" ${!IS_SUPER ? 'disabled' : ''} />
+          <label for="tpl-color">Farbe</label>
+          <input type="color" id="tpl-color" value="${escapeHtml(s.default_color || '#B5730E')}" style="height:40px;padding:4px" ${!IS_SUPER ? 'disabled' : ''} />
+          <label for="tpl-shape">Stempel-Form</label>
+          <select id="tpl-shape" ${!IS_SUPER ? 'disabled' : ''}>
+            ${Object.keys(BRANDING_SHAPE_LABELS).map((k) => `<option value="${k}" ${s.default_stamp_shape === k ? 'selected' : ''}>${BRANDING_SHAPE_LABELS[k]}</option>`).join('')}
+          </select>
+          <label for="tpl-stamps">Stempel bis zur Prämie</label>
+          <input type="number" id="tpl-stamps" min="1" max="50" value="${s.default_stamps_required}" ${!IS_SUPER ? 'disabled' : ''} />
+          <label for="tpl-reward">Prämientext</label>
+          <input type="text" id="tpl-reward" value="${escapeHtml(s.default_reward_text || '')}" placeholder="z. B. 1 Kaffee gratis" ${!IS_SUPER ? 'disabled' : ''} />
+          ${IS_SUPER ? '<button class="punktum-btn" type="submit">Speichern</button>' : ''}
+        </form>
+        <div id="tpl-msg"></div>
+      </div>
+
+      <div class="punktum-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <h3 style="margin:0">White-Label-Footer</h3>
+          <label class="punktum-switch">
+            <input type="checkbox" id="wl-enabled" ${s.whitelabel_footer_enabled ? 'checked' : ''} ${!IS_SUPER ? 'disabled' : ''} />
+            <span></span>
+          </label>
+        </div>
+        <p class="punktum-hint" style="text-align:left;margin-top:8px">Wenn aktiv, erscheint dieser Text als kleiner Fußzeilen-Hinweis auf den öffentlichen Seiten (Stempelkarte, Visitenkarte, Anmeldung). Kann jederzeit wieder ausgeschaltet werden.</p>
+        <form id="wl-form" style="margin-top:10px">
+          <label for="wl-text">Footer-Text</label>
+          <input type="text" id="wl-text" value="${escapeHtml(s.whitelabel_footer_text || '')}" placeholder="z. B. Powered by Punktum" ${!IS_SUPER ? 'disabled' : ''} />
+          ${IS_SUPER ? '<button class="punktum-btn" type="submit">Speichern</button>' : ''}
+        </form>
+        <div id="wl-msg"></div>
+      </div>
+    </div>
+  `;
+
+  if (!IS_SUPER) return;
+
+  document.getElementById('tpl-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('tpl-msg');
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Speichere …';
+    const { error: updErr } = await punktumClient.from('platform_settings').update({
+      default_template_enabled: document.getElementById('tpl-enabled').checked,
+      default_logo_url: document.getElementById('tpl-logo').value.trim(),
+      default_color: document.getElementById('tpl-color').value,
+      default_stamp_shape: document.getElementById('tpl-shape').value,
+      default_stamps_required: Number(document.getElementById('tpl-stamps').value) || 8,
+      default_reward_text: document.getElementById('tpl-reward').value.trim(),
+      updated_at: new Date().toISOString(),
+    }).eq('id', 1);
+    msg.innerHTML = updErr ? `<div class="punktum-error">${escapeHtml(updErr.message)}</div>` : '<div class="punktum-good">Gespeichert.</div>';
+    btn.disabled = false; btn.textContent = 'Speichern';
+  });
+
+  document.getElementById('wl-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('wl-msg');
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Speichere …';
+    const { error: updErr } = await punktumClient.from('platform_settings').update({
+      whitelabel_footer_enabled: document.getElementById('wl-enabled').checked,
+      whitelabel_footer_text: document.getElementById('wl-text').value.trim(),
+      updated_at: new Date().toISOString(),
+    }).eq('id', 1);
+    msg.innerHTML = updErr ? `<div class="punktum-error">${escapeHtml(updErr.message)}</div>` : '<div class="punktum-good">Gespeichert.</div>';
+    btn.disabled = false; btn.textContent = 'Speichern';
+  });
 }
 
 /* ---------------- Einstellungen ---------------- */

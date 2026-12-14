@@ -231,3 +231,23 @@ table.punktum-table tr:last-child td { border-bottom: none; }
 @media (max-width: 420px) {
   .punktum-shell { padding-inline: 4px; }
 }
+
+/* An/Aus-Schalter (z. B. Branding-Einstellungen im Super-Admin-Bereich) */
+.punktum-switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
+.punktum-switch input { opacity: 0; width: 0; height: 0; }
+.punktum-switch span {
+  position: absolute; inset: 0; cursor: pointer; background: var(--border);
+  border-radius: 999px; transition: background .15s;
+}
+.punktum-switch span::before {
+  content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+  background: var(--surface); border-radius: 50%; transition: transform .15s;
+}
+.punktum-switch input:checked + span { background: var(--accent); }
+.punktum-switch input:checked + span::before { transform: translateX(18px); }
+.punktum-switch input:disabled + span { opacity: .55; cursor: default; }
+
+/* White-Label-Footer auf öffentlichen Seiten */
+.punktum-whitelabel-footer {
+  text-align: center; margin-top: 18px; font-size: 12px; color: var(--muted);
+}

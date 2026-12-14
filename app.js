@@ -210,6 +210,20 @@ function fmtDateTime(iso) {
   return new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+async function renderWhitelabelFooter() {
+  try {
+    const { data } = await punktumClient.from('platform_settings')
+      .select('whitelabel_footer_enabled, whitelabel_footer_text').eq('id', 1).maybeSingle();
+    if (!data || !data.whitelabel_footer_enabled || !data.whitelabel_footer_text) return;
+    const root = document.getElementById('root');
+    if (!root) return;
+    const footer = document.createElement('p');
+    footer.className = 'punktum-whitelabel-footer';
+    footer.textContent = data.whitelabel_footer_text;
+    root.appendChild(footer);
+  } catch (e) { /* Footer ist rein kosmetisch – bei Fehlern einfach weglassen. */ }
+}
+
 async function requireShopSession(redirectTo) {
   const { data: { session } } = await punktumClient.auth.getSession();
   if (!session) {
