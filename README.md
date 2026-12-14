@@ -16,8 +16,9 @@ statische HTML/CSS/JS-Dateien, die direkt mit Supabase sprechen.
   (Kunden-Verlauf, Diagramm), Läden-Verwaltung (anlegen, freischalten,
   Status/Limit ändern, Passwort zurücksetzen, löschen, "Als Ladenbesitzer
   einloggen"), zentrales Aktivitäts-Log über alle Läden (mit Filter nach
-  Laden/Typ) und eigene Einstellungen (E-Mail & Passwort des Admin-Kontos
-  selbst ändern)
+  Laden/Typ), Verwaltung mehrerer Super-Admin-/Support-Konten (anlegen,
+  Passwort zurücksetzen, löschen – Support kann die Liste nur einsehen) und
+  eigene Einstellungen (E-Mail & Passwort des Admin-Kontos selbst ändern)
 - `signup.html?shop=ID` – öffentliches Anmeldeformular für Kund:innen
 - `karte.html?token=…` – öffentliche digitale Stempelkarte (Link, den jede
   Kundin/jeder Kunde nach der Anmeldung bekommt), zeigt auch eine aktive

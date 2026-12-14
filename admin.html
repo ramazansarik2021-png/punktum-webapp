@@ -15,6 +15,7 @@
     <a class="punktum-nav-link" data-view="uebersicht" href="#uebersicht">Übersicht</a>
     <a class="punktum-nav-link" data-view="laeden" href="#laeden">Läden</a>
     <a class="punktum-nav-link" data-view="aktivitaet" href="#aktivitaet">Aktivität</a>
+    <a class="punktum-nav-link" data-view="admin-konten" href="#admin-konten">Admin-Konten</a>
     <a class="punktum-nav-link" data-view="einstellungen" href="#einstellungen">Einstellungen</a>
     <div class="punktum-side-footer">
       <div id="admin-name-label" style="font-weight:600;color:var(--fg)"></div>
@@ -72,7 +73,7 @@ function setActiveNav(view) {
 
 function route() {
   const view = (window.location.hash || '#uebersicht').slice(1);
-  if (view === 'einstellungen' || view === 'aktivitaet') {
+  if (view === 'einstellungen' || view === 'aktivitaet' || view === 'admin-konten') {
     setActiveNav(view);
   } else {
     setActiveNav(view === 'laeden' || SELECTED_SHOP_ID ? 'laeden' : 'uebersicht');
@@ -81,6 +82,7 @@ function route() {
   el.innerHTML = '<p class="punktum-sub">Lädt …</p>';
   if (view === 'laeden') return renderLaeden(el);
   if (view === 'aktivitaet') return renderAktivitaet(el);
+  if (view === 'admin-konten') return renderAdminKonten(el);
   if (view === 'einstellungen') return renderEinstellungen(el);
   return renderUebersicht(el);
 }
@@ -171,6 +173,108 @@ async function renderAktivitaet(el) {
   document.getElementById('akt-next').addEventListener('click', () => {
     AKTIVITAET_OFFSET += AKTIVITAET_PAGE_SIZE; renderAktivitaet(el);
   });
+}
+
+/* ---------------- Admin-Konten ---------------- */
+const ADMIN_ROLE_LABELS = { super_admin: 'Super-Admin', support: 'Support' };
+
+async function renderAdminKonten(el) {
+  const { data: admins, error } = await punktumClient.rpc('punktum_admin_list_admins');
+  if (error) { el.innerHTML = `<div class="punktum-error">${escapeHtml(error.message)}</div>`; return; }
+
+  el.innerHTML = `
+    <h1>Admin-Konten</h1>
+    <p class="punktum-sub">Super-Admin- und Support-Konten für den Punktum-Platform-Bereich. ${!IS_SUPER ? '<span class="punktum-pill">Nur Ansicht (Support)</span>' : ''}</p>
+
+    <div style="display:grid;grid-template-columns:${IS_SUPER ? '2fr 1fr' : '1fr'};gap:20px;align-items:start">
+      <div class="punktum-table-wrap">
+        <table class="punktum-table">
+          <thead><tr><th>Name</th><th>E-Mail</th><th>Rolle</th><th>Angelegt</th>${IS_SUPER ? '<th></th>' : ''}</tr></thead>
+          <tbody>${(admins || []).map((a) => `
+            <tr>
+              <td><strong>${escapeHtml(a.display_name || '—')}</strong></td>
+              <td>${escapeHtml(a.email)}</td>
+              <td><span class="punktum-pill">${ADMIN_ROLE_LABELS[a.role] || escapeHtml(a.role)}</span></td>
+              <td>${fmtDate(a.created_at)}</td>
+              ${IS_SUPER ? `
+                <td class="punktum-row-actions">
+                  <button class="punktum-btn small secondary" data-reset-admin="${a.id}" type="button" ${a.id === CURRENT_PROFILE.id ? 'disabled' : ''}>Passwort zurücksetzen</button>
+                  <button class="punktum-btn small" data-delete-admin="${a.id}" type="button" style="background:var(--bad);border-color:var(--bad)" ${a.id === CURRENT_PROFILE.id ? 'disabled' : ''}>Löschen</button>
+                </td>
+              ` : ''}
+            </tr>
+          `).join('') || `<tr><td colspan="${IS_SUPER ? 5 : 4}" style="color:var(--muted)">Keine Admin-Konten.</td></tr>`}</tbody>
+        </table>
+      </div>
+
+      ${IS_SUPER ? `
+      <div class="punktum-card">
+        <h3 style="margin-bottom:6px">Neues Admin-Konto anlegen</h3>
+        <p class="punktum-hint" style="margin-top:0;text-align:left">Das Passwort wird nach dem Anlegen einmalig angezeigt.</p>
+        <form id="new-admin-form">
+          <label for="na-email">E-Mail</label>
+          <input type="email" id="na-email" required />
+          <label for="na-name">Name (optional)</label>
+          <input type="text" id="na-name" />
+          <label for="na-role">Rolle</label>
+          <select id="na-role">
+            <option value="support">Support (einsehen, keine Änderungen)</option>
+            <option value="super_admin">Super-Admin (voller Zugriff)</option>
+          </select>
+          <button class="punktum-btn" type="submit">Konto anlegen</button>
+        </form>
+        <div id="new-admin-msg"></div>
+      </div>
+      ` : ''}
+    </div>
+  `;
+
+  if (!IS_SUPER) return;
+
+  const newAdminForm = document.getElementById('new-admin-form');
+  newAdminForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('new-admin-msg');
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Lege an …';
+    try {
+      const result = await callManageUsers('create_admin', {
+        email: document.getElementById('na-email').value.trim(),
+        display_name: document.getElementById('na-name').value.trim(),
+        role: document.getElementById('na-role').value,
+      });
+      msg.innerHTML = `<div class="punktum-good">Konto angelegt! Zugangsdaten:<br>E-Mail: <strong>${escapeHtml(result.email)}</strong><br>Passwort: <strong>${escapeHtml(result.password)}</strong><br>Bitte jetzt notieren – wird nicht erneut angezeigt.</div>`;
+      newAdminForm.reset();
+      renderAdminKonten(el);
+    } catch (err) {
+      msg.innerHTML = `<div class="punktum-error">${escapeHtml(err.message)}</div>`;
+    }
+    btn.disabled = false; btn.textContent = 'Konto anlegen';
+  });
+
+  el.querySelectorAll('[data-reset-admin]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Neues Passwort für dieses Admin-Konto erzeugen? Das bisherige Passwort wird ungültig.')) return;
+    btn.disabled = true;
+    try {
+      const result = await callManageUsers('reset_admin_password', { user_id: btn.dataset.resetAdmin });
+      alert(`Neues Passwort: ${result.password}\n\nBitte jetzt notieren – wird nicht erneut angezeigt.`);
+    } catch (err) {
+      alert(`Fehler: ${err.message}`);
+    }
+    btn.disabled = false;
+  }));
+
+  el.querySelectorAll('[data-delete-admin]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Dieses Admin-Konto wirklich unwiderruflich löschen?')) return;
+    btn.disabled = true;
+    try {
+      await callManageUsers('delete_admin', { user_id: btn.dataset.deleteAdmin });
+      renderAdminKonten(el);
+    } catch (err) {
+      alert(`Fehler: ${err.message}`);
+      btn.disabled = false;
+    }
+  }));
 }
 
 /* ---------------- Einstellungen ---------------- */

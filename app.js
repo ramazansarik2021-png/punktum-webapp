@@ -113,6 +113,9 @@ async function callManageUsers(action, payload) {
       forbidden: 'Dafür fehlt dir die Berechtigung.',
       shop_not_found: 'Laden nicht gefunden.',
       missing_fields: 'Bitte alle Felder ausfüllen.',
+      cannot_delete_self: 'Du kannst dein eigenes Konto nicht löschen.',
+      last_super_admin: 'Das ist das letzte Super-Admin-Konto – es kann nicht gelöscht werden.',
+      admin_not_found: 'Admin-Konto nicht gefunden.',
     };
     throw new Error(map[json.error] || json.error || 'Unbekannter Fehler.');
   }
