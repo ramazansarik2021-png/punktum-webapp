@@ -120,6 +120,22 @@ function hexToRgbChannels(hex) {
   return `${r}, ${g}, ${b}`;
 }
 
+/* Ermittelt automatisch gut lesbare Schriftfarbe (schwarz oder weiß) für eine
+   beliebige Hintergrundfarbe – wichtig, damit z. B. Buttons bei Angeboten auf
+   der Visitenkarte/Anmeldeseite lesbar bleiben, egal welche Akzentfarbe der
+   Laden gewählt hat (helle Farben brauchen dunkle Schrift und umgekehrt). */
+function readableTextColor(hex) {
+  if (!hex) return '#FFFFFF';
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return '#FFFFFF';
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? '#241C12' : '#FFFFFF';
+}
+
 function qrUrl(data, size) {
   return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(data)}`;
 }

@@ -25,6 +25,7 @@ async function init() {
   if (error || !c) { card.innerHTML = '<p>Diese Stempelkarte ist aktuell nicht verfügbar.</p>'; return; }
 
   document.documentElement.style.setProperty('--accent', c.color || '#B5730E');
+  document.documentElement.style.setProperty('--accent-ink', readableTextColor(c.color || '#B5730E'));
   document.title = `${c.shop_name} – Meine Stempelkarte`;
 
   if (!c.confirmed) {

@@ -31,6 +31,7 @@ async function init() {
     return;
   }
   document.documentElement.style.setProperty('--accent', shop.color || '#B5730E');
+  document.documentElement.style.setProperty('--accent-ink', readableTextColor(shop.color || '#B5730E'));
   document.title = `${shop.name} – Jetzt Stammkunde werden`;
 
   if (shop.status === 'pending') {

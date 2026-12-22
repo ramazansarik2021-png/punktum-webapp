@@ -28,6 +28,7 @@ async function init() {
   const layout = VCARD_LAYOUTS[shop.vcard_layout] ? shop.vcard_layout : 'classic';
   document.documentElement.style.setProperty('--accent', vcardColor);
   document.documentElement.style.setProperty('--accent-rgb', hexToRgbChannels(vcardColor));
+  document.documentElement.style.setProperty('--accent-ink', readableTextColor(vcardColor));
   card.className = `punktum-vcard-card punktum-vcard-layout-${layout}`;
   document.title = `${shop.vcard_full_name || shop.name} – Visitenkarte`;
 
